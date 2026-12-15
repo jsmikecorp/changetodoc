@@ -33,6 +33,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- HWP(hwp.js, Apache-2.0)·DOC(word-extractor, MIT) 해석기와 OCR(tesseract.js, Apache-2.0)은 처음 쓸 때만 내려받음 -->
 
   <style>
     body {
@@ -413,6 +414,25 @@
           </div>
         </div>
 
+        <!-- ==================== OCR (이미지·스캔 PDF 글자 인식) ==================== -->
+        <div id="ocr-panel" class="mt-4 p-3.5 rounded-xl border border-violet-200 bg-violet-50/50 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-violet-900">OCR 글자 인식 (한국어 + 영어)</span>
+            <span class="text-[10px] text-violet-700">이미지·스캔 PDF</span>
+          </div>
+          <p class="text-[11px] text-slate-600 leading-relaxed">이미지(PNG·JPG)나 스캔 PDF 안의 글자를 브라우저 안에서 읽어 DOC·TXT로 저장합니다. 파일은 외부로 전송되지 않으며, 언어 데이터(약 4.5MB)는 처음 한 번만 내려받습니다.</p>
+          <button id="ocr-run-btn" onclick="runOcrActiveDocument()" class="w-full py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold transition">선택한 문서 OCR 실행</button>
+          <div id="ocr-progress" class="hidden">
+            <div class="w-full h-2 bg-violet-100 rounded-full overflow-hidden"><div id="ocr-progress-bar" class="h-full bg-violet-600 transition-all" style="width:0%"></div></div>
+            <div id="ocr-progress-text" class="mt-1 text-[11px] text-violet-800"></div>
+          </div>
+          <textarea id="ocr-result" class="hidden w-full h-40 p-2 text-xs border border-slate-300 rounded-lg bg-white" placeholder="인식 결과 (수정 가능)"></textarea>
+          <div id="ocr-save-row" class="hidden grid grid-cols-2 gap-2">
+            <button onclick="saveOcrResult('doc')" class="py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">DOC로 저장</button>
+            <button onclick="saveOcrResult('txt')" class="py-2 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold">TXT로 저장</button>
+          </div>
+        </div>
+
         <!-- ==================== TAB 2: 워터마크 (WATERMARK) ==================== -->
         <div id="tab-watermark" class="tab-panel hidden space-y-4">
           <!-- Toggle ON/OFF -->
@@ -743,6 +763,184 @@ app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
       let on = false; try { on = localStorage.getItem('unidoc_dark') === '1'; } catch (e) {}
       applyDarkMode(on);
     });
+
+
+    // ===== 추가: 지연 로딩 =====
+    const _lazyScripts = {};
+    function loadScriptOnce(src, before) {
+      if (_lazyScripts[src]) return _lazyScripts[src];
+      _lazyScripts[src] = new Promise((res, rej) => {
+        if (before) before();
+        const el = document.createElement('script');
+        el.src = src; el.onload = () => res(); el.onerror = () => { delete _lazyScripts[src]; rej(new Error('라이브러리를 불러오지 못했습니다: ' + src)); };
+        document.head.appendChild(el);
+      });
+      return _lazyScripts[src];
+    }
+
+    // ===== 추가: HWP 5.0 서식 렌더링 (hwp.js) =====
+    async function parseHwpFormatted(file, id) {
+      await loadScriptOnce('hwpjs.min.js');
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const holder = document.createElement('div');
+      holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:1200px;height:1600px;overflow:hidden;';
+      document.body.appendChild(holder);
+      try {
+        const viewer = new HWPJS.Viewer(holder, buf, { type: 'array' });
+        await new Promise(r => setTimeout(r, 150));
+        const pageEls = Array.from(holder.querySelectorAll('[data-page-number]')).filter(el => /break-after/.test(el.getAttribute('style') || ''));
+        if (!pageEls.length) throw new Error('페이지를 찾지 못했습니다');
+        const pages = pageEls.map((el, idx) => {
+          const clone = el.cloneNode(true);
+          clone.querySelectorAll('.hwpjs-observer').forEach(o => o.remove());
+          clone.style.margin = '0'; clone.style.boxShadow = 'none';
+          const w = el.offsetWidth || 794, h = el.offsetHeight || 1123;
+          return {
+            uid: `${id}_p${idx}`, origIndex: idx, label: `${idx + 1}p`,
+            html: `<div class="hwp-native" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;position:relative;overflow:hidden;background:#fff;">${sanitizeHtml(clone.outerHTML)}</div>`,
+            text: (el.innerText || '').replace(/\n{3,}/g, '\n\n').trim(), deleted: false, selected: false
+          };
+        });
+        try { viewer.distory && viewer.distory(); } catch (e) {}
+        return { id, name: file.name, ext: 'hwp', size: file.size, isPdf: false, isHwp: true, checkedForMerge: true, pages };
+      } finally { holder.remove(); }
+    }
+
+    function fitHwpPages() {
+      document.querySelectorAll('#viewer-content .hwp-native').forEach(n => {
+        const card = n.closest('.page-sheet') || n.parentElement;
+        const w = parseFloat(n.dataset.w) || 794, h = parseFloat(n.dataset.h) || 1123;
+        const avail = card.clientWidth;
+        const k = Math.min(1, avail / w);
+        n.style.transformOrigin = 'top left';
+        n.style.transform = `scale(${k})`;
+        card.style.height = Math.ceil(h * k) + 'px';
+        card.style.minHeight = '0';
+      });
+    }
+    window.addEventListener('resize', () => fitHwpPages());
+
+    // ===== 추가: DOC (Word 97-2003) 본문 추출 (word-extractor) =====
+    async function parseDocLegacy(file, id) {
+      await loadScriptOnce('wordextractor.min.js', () => {
+        if (!window.process) window.process = { env: {}, browser: true, version: '', versions: {}, nextTick: (f, ...a) => queueMicrotask(() => f(...a)) };
+      });
+      const buf = Buffer.from(new Uint8Array(await file.arrayBuffer()));
+      const d = await new WordExtractor().extract(buf);
+      const clean = t => String(t || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+      const body = clean(d.getBody());
+      const extra = [['머리말', d.getHeaders()], ['각주', d.getFootnotes()], ['미주', d.getEndnotes()], ['꼬리말', d.getFooters()]]
+        .map(([k, v]) => [k, clean(v).trim()]).filter(([, v]) => v);
+      const lines = body.replace(/\r/g, '').split('\n');
+      let html = '', text = '', inTable = false;
+      const flushTable = () => { if (inTable) { html += '</table>'; inTable = false; } };
+      for (const ln of lines) {
+        const cells = ln.split('\t').map(c => c.trim());
+        while (cells.length && cells[cells.length - 1] === '') cells.pop();
+        if (ln.includes('\t') && cells.length) {
+          if (!inTable) { html += '<table class="doc-sheet-table">'; inTable = true; }
+          html += '<tr>' + cells.map(c => `<td>${escapeHtml(c)}</td>`).join('') + '</tr>';
+          text += cells.join('\t') + '\n';
+        } else {
+          flushTable();
+          if (ln.trim()) { html += `<p>${escapeHtml(ln)}</p>`; text += ln + '\n'; }
+        }
+      }
+      flushTable();
+      for (const [k, v] of extra) { html += `<h3>${k}</h3>` + v.split('\n').filter(x => x.trim()).map(x => `<p>${escapeHtml(x)}</p>`).join(''); text += `\n[${k}]\n` + v + '\n'; }
+      if (!text.trim()) throw new Error('본문 텍스트가 없습니다');
+      const blocks = html.split(/(?=<p>|<table|<h3>)/).filter(Boolean);
+      const pages = [];
+      for (let i = 0; i < blocks.length; i += 24) {
+        pages.push({ uid: `${id}_p${pages.length}`, origIndex: pages.length, label: `${pages.length + 1}p`,
+          html: `<div class="doc-prose">${pages.length === 0 ? `<h1>${escapeHtml(file.name)}</h1>` : ''}${blocks.slice(i, i + 24).join('')}</div>`,
+          text: '', deleted: false, selected: false });
+      }
+      pages[0].text = text;
+      if (pages.length > 1) pages.forEach(p => { if (!p.text) p.text = ''; });
+      return { id, name: file.name, ext: 'doc', size: file.size, isPdf: false, isLegacy: true, legacyNote: 'doc', checkedForMerge: true, pages, fullText: text };
+    }
+
+    // ===== 추가: OCR (tesseract.js, 한국어+영어) =====
+    let _ocrWorker = null;
+    async function getOcrWorker(onProgress) {
+      if (_ocrWorker) return _ocrWorker;
+      await loadScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js');
+      _ocrWorker = await Promise.race([Tesseract.createWorker(['kor', 'eng'], 1, {
+        logger: m => onProgress && onProgress(m)
+      }), new Promise((_, rej) => setTimeout(() => rej(new Error('OCR 엔진 로딩 시간 초과(90초). 네트워크를 확인해 주세요.')), 90000))]);
+      return _ocrWorker;
+    }
+    function setOcrProgress(pct, label) {
+      const bar = document.getElementById('ocr-progress-bar'), txt = document.getElementById('ocr-progress-text'), wrap = document.getElementById('ocr-progress');
+      if (!wrap) return;
+      wrap.classList.remove('hidden');
+      bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+      txt.textContent = label;
+    }
+    async function runOcrActiveDocument() {
+      const doc = getActiveDoc();
+      if (!doc) { showToast('OCR할 이미지 또는 PDF를 먼저 선택하세요.', 'warn'); return; }
+      const isImg = ['png', 'jpg', 'jpeg'].includes(doc.ext);
+      if (!isImg && !doc.isPdf) { showToast('OCR은 이미지(PNG·JPG)와 PDF에서만 사용할 수 있습니다.', 'warn'); return; }
+      const btn = document.getElementById('ocr-run-btn'); if (btn) btn.disabled = true;
+      let stage = 'load', pageIdx = 0, pageTotal = 1;
+      const onProgress = m => {
+        const pct = Math.round((m.progress || 0) * 100);
+        if (m.status === 'recognizing text') setOcrProgress(((pageIdx + (m.progress || 0)) / pageTotal) * 100, `글자 인식 중 (${pageIdx + 1}/${pageTotal}쪽) ${pct}%`);
+        else setOcrProgress(Math.min(15, pct * 0.15), `OCR 준비 중: ${m.status} ${pct}%`);
+      };
+      try {
+        setOcrProgress(2, 'OCR 엔진·언어 데이터 불러오는 중 (처음 한 번만 내려받음)...');
+        const worker = await getOcrWorker(onProgress);
+        const results = [];
+        if (isImg) {
+          pageTotal = 1;
+          const img = doc.pages[0].html.match(/src="(data:[^"]+)"/);
+          if (!img) throw new Error('이미지를 찾지 못했습니다');
+          const r = await worker.recognize(img[1]);
+          results.push(r.data.text || '');
+        } else {
+          const kept = doc.pages.map((p, i) => ({ p, i })).filter(x => !x.p.deleted);
+          pageTotal = kept.length;
+          for (let k = 0; k < kept.length; k++) {
+            pageIdx = k;
+            setOcrProgress((k / pageTotal) * 100, `PDF ${k + 1}/${pageTotal}쪽 이미지 변환 중...`);
+            const page = await doc.pdfDoc.getPage(kept[k].p.origIndex + 1);
+            const vp = page.getViewport({ scale: 2.5 });
+            const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+            await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+            const r = await worker.recognize(cv);
+            results.push(r.data.text || '');
+          }
+        }
+        doc.ocrText = results.map((t, i) => results.length > 1 ? `--- [${i + 1}페이지] ---\n${t.trim()}` : t.trim()).join('\n\n');
+        const out = document.getElementById('ocr-result');
+        out.value = doc.ocrText; out.classList.remove('hidden');
+        document.getElementById('ocr-save-row').classList.remove('hidden');
+        setOcrProgress(100, `완료: ${doc.ocrText.replace(/\s/g, '').length}자 인식`);
+        showToast('OCR 완료! 아래에서 DOC 또는 TXT로 저장하세요.', 'success');
+      } catch (err) {
+        console.error(err);
+        setOcrProgress(0, 'OCR 오류: ' + err.message);
+        showToast('OCR 오류: ' + err.message, 'error');
+      } finally { if (btn) btn.disabled = false; }
+    }
+    function saveOcrResult(fmt) {
+      const doc = getActiveDoc();
+      const out = document.getElementById('ocr-result');
+      const text = (out && out.value) || (doc && doc.ocrText) || '';
+      if (!text.trim()) { showToast('먼저 OCR을 실행하세요.', 'warn'); return; }
+      const base = ((doc && doc.name) || 'OCR').replace(/\.[^/.]+$/, '');
+      if (fmt === 'doc') {
+        const paras = text.split('\n').map(l => `<p style="margin:0 0 4pt 0;">${escapeHtml(l) || '&nbsp;'}</p>`).join('');
+        const wordHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>body{font-family:'Malgun Gothic','맑은 고딕',sans-serif;font-size:11pt;}</style></head><body>${paras}</body></html>`;
+        triggerDownload(new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' }), `${base}_OCR.doc`);
+      } else {
+        triggerDownload(new Blob(['\ufeff', text], { type: 'text/plain;charset=utf-8' }), `${base}_OCR.txt`);
+      }
+      showToast(`OCR 결과를 ${fmt.toUpperCase()}로 저장했습니다.`, 'success');
+    }
 
     // Configure PDF.js worker
     if (window.pdfjsLib) {
@@ -1333,6 +1531,14 @@ app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
         };
       }
 
+      if (ext === 'hwp') {
+        try { return await parseHwpFormatted(file, id); }
+        catch (e) { console.warn('HWP 서식 렌더링 실패, 텍스트 추출로 대체', e); }
+      }
+      if (ext === 'doc') {
+        try { return await parseDocLegacy(file, id); }
+        catch (e) { console.warn('DOC 추출 실패, 텍스트 추출로 대체', e); }
+      }
       if (ext === 'hwp' || ext === 'doc' || ext === 'ppt') {
         const buf = await file.arrayBuffer();
         const raw = new TextDecoder('utf-8', { fatal: false }).decode(buf);
@@ -1549,7 +1755,11 @@ app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
       titleEl.textContent = doc.name;
       badgeEl.textContent = meta.label;
       badgeEl.className = `text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${meta.bg} ${meta.text}`;
-      if (doc.isLegacy) legacyBanner.classList.remove('hidden');
+      if (doc.isLegacy) legacyBanner.classList.remove('hidden'); else legacyBanner.classList.add('hidden');
+      const lb = legacyBanner.querySelector('strong');
+      if (doc.isLegacy && lb) { legacyBanner.dataset.orig = legacyBanner.dataset.orig || legacyBanner.innerHTML; }
+      if (doc.legacyNote === 'doc') legacyBanner.querySelector('div').innerHTML = '<strong class="font-bold">DOC(Word 97-2003) 문서:</strong> 브라우저 안에서 본문 전체와 표(칸 구분)·머리말·각주를 추출했습니다. 굵게·글꼴·그림 등 세부 서식은 재현되지 않습니다.';
+      else if (doc.isLegacy && legacyBanner.dataset.orig) legacyBanner.innerHTML = legacyBanner.dataset.orig;
 
       const total = doc.pages.length;
       const kept = doc.pages.filter(p => !p.deleted).length;
@@ -1599,7 +1809,7 @@ app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
         </div>`;
       } else {
         contentEl.innerHTML = activePages.map(({ p, idx }) => `
-          <div id="page-card-${p.uid}" class="page-sheet ${doc.isPdf ? 'pdf-page-sheet' : 'html-page-sheet'}">
+          <div id="page-card-${p.uid}" class="page-sheet ${doc.isPdf || doc.isHwp ? 'pdf-page-sheet' : 'html-page-sheet'}">
             <div class="page-badge-label no-print absolute top-2.5 right-3 z-20 flex items-center gap-1.5 bg-slate-900/75 text-white text-[10px] font-bold px-2.5 py-1 rounded-full">
               <span>${idx + 1}p</span>
               <button onclick="togglePageDeleted(${idx})" class="text-red-300 hover:text-red-100 ml-1" title="이 페이지 삭제">✕</button>
@@ -1621,6 +1831,7 @@ app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
 
       applyLayoutGuard();
       renderLiveWatermarks();
+      fitHwpPages();
     }
 
     async function renderPdfPageToCanvas(pdfDoc, pageNum, canvas, scale = 1.5) {
@@ -1875,7 +2086,7 @@ app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
         try {
           for (const i of indices) {
             const p = doc.pages[i];
-            offscreen.innerHTML = `<div class="protect-font protect-tables" style="width:794px;min-height:1123px;padding:56px 50px;background:#FFFFFF;box-sizing:border-box;">${p.html}</div>`;
+            offscreen.innerHTML = /class="hwp-native"/.test(p.html || '') ? `<div style="background:#FFFFFF;">${p.html}</div>` : `<div class="protect-font protect-tables" style="width:794px;min-height:1123px;padding:56px 50px;background:#FFFFFF;box-sizing:border-box;">${p.html}</div>`;
             const canvas = await html2canvas(offscreen.firstElementChild, { scale, useCORS: true, backgroundColor: '#FFFFFF' });
             const pngUrl = canvas.toDataURL('image/png');
             const pngImg = await targetPdf.embedPng(pngUrl);
