@@ -169,6 +169,13 @@
     html.dark-mode .border-slate-200, html.dark-mode .border-slate-100 { border-color:#334155 !important; }
     html.dark-mode .bg-slate-100 { background-color:#334155 !important; }
     html.dark-mode .page-sheet { background:#FFFFFF !important; }
+    .page-sheet.pdf-page-sheet:has(> .hwp-native) { justify-content: flex-start; align-items: flex-start; }
+    /* 모바일: 본문 뷰어가 높이 0으로 접히던 문제 수정 */
+    @media (max-width: 1023px) {
+      body { height: auto !important; min-height: 100vh; overflow: auto !important; }
+      #workspace-root { overflow: visible !important; }
+      #center-stage { flex: none !important; height: 75vh; min-height: 480px; }
+    }
   </style>
 </head>
 <body class="h-screen flex flex-col overflow-hidden antialiased selection:bg-blue-100 selection:text-blue-900">
@@ -797,7 +804,7 @@ app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
           const w = el.offsetWidth || 794, h = el.offsetHeight || 1123;
           return {
             uid: `${id}_p${idx}`, origIndex: idx, label: `${idx + 1}p`,
-            html: `<div class="hwp-native" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;position:relative;overflow:hidden;background:#fff;">${sanitizeHtml(clone.outerHTML)}</div>`,
+            html: `<div class="hwp-native" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px;flex-shrink:0;position:relative;overflow:hidden;background:#fff;">${sanitizeHtml(clone.outerHTML)}</div>`,
             text: (el.innerText || '').replace(/\n{3,}/g, '\n\n').trim(), deleted: false, selected: false
           };
         });
