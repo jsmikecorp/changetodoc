@@ -1,0 +1,2174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniDoc Studio Pro — 통합 문서 뷰어 · 변환 · 페이지 편집기</title>
+
+  <!-- Google Fonts: Noto Sans KR & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans KR"', 'Inter', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Core Document & PDF Libraries -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Noto Sans KR', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F1F5F9;
+      color: #0F172A;
+      word-break: keep-all;
+    }
+
+    /* Subtle custom scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+    /* A4 Page Frame */
+    .page-sheet {
+      position: relative;
+      width: 210mm;
+      max-width: 100%;
+      min-height: 297mm;
+      background: #FFFFFF;
+      box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.1), 0 4px 10px -2px rgba(15, 23, 42, 0.05);
+      border: 1px solid #E2E8F0;
+      border-radius: 6px;
+      margin: 0 auto 24px auto;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+
+    .page-sheet.pdf-page-sheet {
+      min-height: auto;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .page-sheet.html-page-sheet {
+      padding: 20mm 18mm;
+      line-height: 1.75;
+    }
+
+    @media (max-width: 768px) {
+      .page-sheet.html-page-sheet {
+        padding: 20px 16px;
+        min-height: auto;
+      }
+    }
+
+    /* Watermark Live Overlay on each page */
+    .watermark-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      overflow: hidden;
+    }
+
+    /* Rich Document Prose */
+    .doc-prose h1 { font-size: 1.65rem; font-weight: 800; color: #0F172A; margin-bottom: 0.9rem; border-bottom: 2px solid #2563EB; padding-bottom: 0.45rem; }
+    .doc-prose h2 { font-size: 1.2rem; font-weight: 700; color: #1E293B; margin-top: 1.35rem; margin-bottom: 0.6rem; }
+    .doc-prose h3 { font-size: 1.02rem; font-weight: 600; color: #334155; margin-top: 1rem; margin-bottom: 0.4rem; }
+    .doc-prose p { margin-bottom: 0.7rem; font-size: 0.94rem; color: #334155; }
+    .doc-prose ul, .doc-prose ol { margin-left: 1.4rem; margin-bottom: 0.9rem; font-size: 0.94rem; color: #334155; }
+    .doc-prose ul { list-style-type: disc; }
+    .doc-prose ol { list-style-type: decimal; }
+    .doc-prose li { margin-bottom: 0.3rem; }
+
+    .doc-prose table, .doc-sheet-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.85rem 0;
+      font-size: 0.85rem;
+    }
+    .doc-prose th, .doc-prose td, .doc-sheet-table th, .doc-sheet-table td {
+      border: 1px solid #CBD5E1;
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: middle;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+    }
+    .doc-prose th, .doc-sheet-table th {
+      background-color: #F1F5F9;
+      font-weight: 700;
+      color: #0F172A;
+    }
+    .doc-sheet-table tr:nth-child(even) td { background-color: #F8FAFC; }
+
+    /* Layout Guard Classes */
+    .protect-tables table { table-layout: fixed !important; width: 100% !important; }
+    .protect-font { font-family: 'Noto Sans KR', 'Malgun Gothic', '맑은 고딕', sans-serif !important; }
+
+    .drop-active {
+      border-color: #2563EB !important;
+      background-color: #EFF6FF !important;
+    }
+
+    /* Native Vector PDF Print (@media print) */
+    @media print {
+      @page { size: A4 portrait; margin: 10mm; }
+      body { background: #FFFFFF !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; height: auto !important; }
+      .no-print { display: none !important; }
+      #workspace-root, #center-stage, #viewer-scroll-area {
+        display: block !important;
+        overflow: visible !important;
+        height: auto !important;
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: #FFFFFF !important;
+      }
+      #viewer-zoom-container { transform: none !important; width: 100% !important; }
+      .page-sheet {
+        box-shadow: none !important;
+        border: none !important;
+        margin: 0 auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        page-break-after: always;
+        break-after: page;
+      }
+      .page-sheet:last-child { page-break-after: auto; break-after: auto; }
+      .page-badge-label { display: none !important; }
+    }
+
+    /* 다크 모드 */
+    html.dark-mode body { background:#0F172A !important; color:#E2E8F0; }
+    html.dark-mode .bg-white, html.dark-mode .bg-slate-50, html.dark-mode header { background-color:#1E293B !important; color:#E2E8F0; }
+    html.dark-mode .text-slate-900, html.dark-mode .text-slate-800, html.dark-mode .text-slate-700 { color:#E2E8F0 !important; }
+    html.dark-mode .text-slate-600, html.dark-mode .text-slate-500 { color:#CBD5E1 !important; }
+    html.dark-mode .border-slate-200, html.dark-mode .border-slate-100 { border-color:#334155 !important; }
+    html.dark-mode .bg-slate-100 { background-color:#334155 !important; }
+    html.dark-mode .page-sheet { background:#FFFFFF !important; }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- ==================== TOP HEADER BAR ==================== -->
+  <header class="no-print bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 z-30 shrink-0">
+    <!-- Brand -->
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-sm">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-1.5">
+          <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">UniDoc Studio <span class="text-blue-600">Pro</span></h1>
+          <span class="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">뷰어 · 변환 · 페이지 편집</span>
+        </div>
+        <p class="text-[11px] text-slate-500 hidden xl:block">PDF · HWPX · DOCX · XLSX · PPTX 통합 열람, 워터마크, 병합·분리·삭제</p>
+      </div>
+    </div>
+
+    <!-- Quick Sample Loaders -->
+    <div class="flex items-center gap-1 flex-wrap">
+      <span class="text-[11px] font-semibold text-slate-400 mr-1 hidden 2xl:inline">샘플:</span>
+      <button onclick="loadSample('pdf4')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition">4p PDF 샘플</button>
+      <button onclick="loadSample('docx')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition">DOCX 제안서</button>
+      <button onclick="loadSample('xlsx')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition">XLSX 견적서</button>
+      <button onclick="loadSample('pptx')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 transition">PPTX 발표자료</button>
+      <button onclick="loadSample('hwpx')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition">HWPX 공문</button>
+      <button onclick="loadSample('txt')" class="px-2 py-1 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition">TXT 회의록</button>
+    </div>
+
+    <!-- View Mode, Zoom & Server Guide -->
+    <div class="flex items-center gap-2">
+      <!-- View Mode Toggle -->
+      <div class="flex bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+        <button id="btn-mode-scroll" onclick="setViewMode('scroll')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-white text-slate-900 shadow-xs transition">연속 보기</button>
+        <button id="btn-mode-grid" onclick="setViewMode('grid')" class="px-2.5 py-1 text-[11px] font-semibold rounded-md text-slate-600 hover:text-slate-900 transition">그리드 보기</button>
+      </div>
+
+      <!-- Zoom -->
+      <div class="hidden sm:flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200">
+        <button onclick="adjustZoom(-10)" class="w-6 h-6 flex items-center justify-center rounded hover:bg-white text-slate-700 font-bold text-xs">−</button>
+        <span id="zoom-label" class="px-1.5 text-[11px] font-bold text-slate-700 w-10 text-center">100%</span>
+        <button onclick="adjustZoom(10)" class="w-6 h-6 flex items-center justify-center rounded hover:bg-white text-slate-700 font-bold text-xs">+</button>
+      </div>
+
+      <!-- Server Guide -->
+      <button onclick="openServerModal()" class="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition flex items-center gap-1">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2" />
+        </svg>
+        <span class="hidden md:inline">무손실 서버 엔진</span>
+      </button>
+    </div>
+      <button id="dark-toggle" type="button" onclick="toggleDarkMode()" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 shrink-0" title="다크 모드 전환">🌙 다크</button>
+</header>
+
+  <!-- ==================== 3-PANEL WORKSPACE ==================== -->
+  <div id="workspace-root" class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- ==================== LEFT PANEL: FILE QUEUE & MERGE ORDER ==================== -->
+    <aside class="no-print w-full lg:w-72 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col shrink-0 max-h-56 lg:max-h-full">
+      <!-- Upload Dropzone -->
+      <div class="p-3 border-b border-slate-100">
+        <div id="dropzone" class="border-2 border-dashed border-slate-300 rounded-xl p-3.5 text-center cursor-pointer hover:border-blue-400 hover:bg-blue-50/40 transition">
+          <svg class="w-6 h-6 mx-auto text-blue-500 mb-1" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <p class="text-xs font-bold text-slate-700">파일 드래그 또는 클릭 업로드</p>
+          <p class="text-[10px] text-slate-400 mt-0.5">PDF, HWPX, DOCX, XLSX, PPTX, 이미지 등</p>
+          <input id="file-input" type="file" multiple class="hidden" accept=".pdf,.hwpx,.hwp,.docx,.doc,.xlsx,.xls,.csv,.pptx,.ppt,.txt,.html,.htm,.md,.markdown,.json,.png,.jpg,.jpeg" />
+        </div>
+      </div>
+
+      <!-- Queue Header -->
+      <div class="px-3.5 py-2 flex items-center justify-between bg-slate-50 border-b border-slate-100">
+        <span class="text-xs font-bold text-slate-700">문서 목록 · 병합 순서 (<span id="file-count">0</span>)</span>
+        <button onclick="clearAllFiles()" class="text-[11px] text-slate-400 hover:text-red-500 transition">전체 비우기</button>
+      </div>
+
+      <!-- File List -->
+      <div id="file-list" class="flex-1 overflow-y-auto p-2 space-y-1.5">
+        <!-- Populated dynamically -->
+      </div>
+
+      <!-- Bottom Quick Actions -->
+      <div class="p-2.5 border-t border-slate-200 bg-slate-50 space-y-1.5">
+        <button onclick="mergeSelectedDocuments(false)" class="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition flex items-center justify-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" />
+          </svg>
+          선택 문서 일괄 병합 (PDF)
+        </button>
+        <button onclick="batchConvertAllToZip()" class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          전체 ZIP 일괄 변환
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== CENTER PANEL: LIVE VIEWER & PAGE STRIP ==================== -->
+    <main id="center-stage" class="flex-1 flex flex-col bg-slate-100 overflow-hidden relative">
+      <!-- Active Document Info & Page Selection Toolbar -->
+      <div class="no-print bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="viewer-badge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-700 shrink-0">PDF</span>
+          <h2 id="viewer-title" class="text-xs sm:text-sm font-bold text-slate-800 truncate">문서 로딩 중...</h2>
+          <span id="viewer-page-summary" class="text-[11px] font-semibold text-slate-500 shrink-0"></span>
+        </div>
+
+        <!-- Page Selection Quick Actions -->
+        <div class="flex items-center gap-1 flex-wrap">
+          <button onclick="selectPages('all')" class="px-2 py-1 text-[11px] font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition">전체 선택</button>
+          <button onclick="selectPages('none')" class="px-2 py-1 text-[11px] font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition">해제</button>
+          <button onclick="selectPages('odd')" class="px-2 py-1 text-[11px] font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition">홀수</button>
+          <button onclick="selectPages('even')" class="px-2 py-1 text-[11px] font-medium rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition">짝수</button>
+          <span class="text-slate-300 mx-0.5">|</span>
+          <button onclick="deleteSelectedPages()" class="px-2 py-1 text-[11px] font-semibold rounded-md bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 transition">선택 삭제</button>
+          <button onclick="extractSelectedPagesPdf()" class="px-2 py-1 text-[11px] font-semibold rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition">선택 추출(분리)</button>
+          <button onclick="restoreAllDeletedPages()" class="px-2 py-1 text-[11px] font-semibold rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition">삭제 복원</button>
+        </div>
+      </div>
+
+      <!-- Interactive Page Strip Bar -->
+      <div id="page-strip-bar" class="no-print bg-slate-50 border-b border-slate-200 px-3 py-2 flex items-center gap-2 overflow-x-auto shrink-0">
+        <!-- Numbered page cards rendered here -->
+      </div>
+
+      <!-- Legacy Binary Notice Banner -->
+      <div id="legacy-banner" class="no-print hidden bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+        <div>
+          <strong class="font-bold">구형 바이너리 문서(.hwp / .doc / .ppt) 감지:</strong>
+          브라우저에서 텍스트만 안전하게 추출했습니다. 100% 원본 레이아웃을 유지하려면 <strong>HWPX/DOCX/PPTX</strong>로 변환하거나 우측 상단의 <strong>무손실 서버 엔진</strong>을 연동하세요.
+        </div>
+        <button onclick="openServerModal()" class="shrink-0 px-2.5 py-1 rounded-md bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold text-[11px]">가이드 보기</button>
+      </div>
+
+      <!-- Scrollable Document Canvas / Grid Area -->
+      <div id="viewer-scroll-area" class="flex-1 overflow-auto p-4 sm:p-6">
+        <div id="viewer-zoom-container" class="transition-transform duration-150 origin-top mx-auto">
+          <div id="viewer-content" class="protect-font protect-tables">
+            <!-- Rendered pages go here -->
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== RIGHT PANEL: 4-TAB CONTROL INSPECTOR ==================== -->
+    <aside class="no-print w-full lg:w-80 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shrink-0 overflow-hidden">
+      <!-- 4 Tabs Header -->
+      <div class="grid grid-cols-4 border-b border-slate-200 bg-slate-50 shrink-0">
+        <button onclick="switchTab('convert')" data-tab="convert" class="inspector-tab py-2.5 text-[11px] font-bold border-b-2 border-blue-600 text-blue-700 bg-white transition">변환</button>
+        <button onclick="switchTab('watermark')" data-tab="watermark" class="inspector-tab py-2.5 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">워터마크</button>
+        <button onclick="switchTab('mergesplit')" data-tab="mergesplit" class="inspector-tab py-2.5 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">병합·분리</button>
+        <button onclick="switchTab('delete')" data-tab="delete" class="inspector-tab py-2.5 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">페이지 삭제</button>
+      </div>
+
+      <!-- Tab Panels Container -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+        <!-- ==================== TAB 1: 변환 (CONVERT) ==================== -->
+        <div id="tab-convert" class="tab-panel space-y-4">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-700">목표 변환 포맷</span>
+              <span id="target-fmt-pill" class="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700">PDF</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="selectTargetFormat('pdf')" data-fmt="pdf" class="fmt-card p-2.5 rounded-xl border-2 border-blue-600 bg-blue-50/50 text-left transition">
+                <div class="text-xs font-bold text-slate-900">PDF (.pdf)</div>
+                <div class="text-[10px] text-slate-500">워터마크·편집 반영</div>
+              </button>
+              <button onclick="selectTargetFormat('doc')" data-fmt="doc" class="fmt-card p-2.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-white text-left transition">
+                <div class="text-xs font-bold text-slate-900">Word (.doc)</div>
+                <div class="text-[10px] text-slate-500">MS워드/한컴 호환</div>
+              </button>
+              <button onclick="selectTargetFormat('xlsx')" data-fmt="xlsx" class="fmt-card p-2.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-white text-left transition">
+                <div class="text-xs font-bold text-slate-900">Excel (.xlsx)</div>
+                <div class="text-[10px] text-slate-500">표 데이터 시트화</div>
+              </button>
+              <button onclick="selectTargetFormat('csv')" data-fmt="csv" class="fmt-card p-2.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-white text-left transition">
+                <div class="text-xs font-bold text-slate-900">CSV (UTF-8 BOM)</div>
+                <div class="text-[10px] text-slate-500">엑셀 한글깨짐 방지</div>
+              </button>
+              <button onclick="selectTargetFormat('html')" data-fmt="html" class="fmt-card p-2.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-white text-left transition">
+                <div class="text-xs font-bold text-slate-900">단일 HTML</div>
+                <div class="text-[10px] text-slate-500">웹 공유용 파일</div>
+              </button>
+              <button onclick="selectTargetFormat('png')" data-fmt="png" class="fmt-card p-2.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-white text-left transition">
+                <div class="text-xs font-bold text-slate-900">고해상도 PNG</div>
+                <div class="text-[10px] text-slate-500">이미지 캡처 저장</div>
+              </button>
+              <button onclick="selectTargetFormat('txt')" data-fmt="txt" class="fmt-card col-span-2 p-2.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-white text-left transition flex justify-between items-center">
+                <div>
+                  <div class="text-xs font-bold text-slate-900">텍스트 (.txt)</div>
+                  <div class="text-[10px] text-slate-500">순수 텍스트 본문 추출</div>
+                </div>
+                <span class="text-[10px] font-bold text-slate-400">TXT</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Layout Guard -->
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-2.5">
+            <div class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+              </svg>
+              깨짐 방지 옵션 (Layout Guard)
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-700">
+              <input id="opt-font" type="checkbox" checked onchange="applyLayoutGuard()" class="rounded text-blue-600" />
+              <span>한글 폰트 고정 (Noto Sans KR / 맑은 고딕)</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-700">
+              <input id="opt-table" type="checkbox" checked onchange="applyLayoutGuard()" class="rounded text-blue-600" />
+              <span>표 너비 자동 맞춤 (table-layout: fixed)</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-700">
+              <input id="opt-hidpi" type="checkbox" checked class="rounded text-blue-600" />
+              <span>고해상도 2x 렌더링 (HiDPI)</span>
+            </label>
+          </div>
+
+          <!-- Download CTAs -->
+          <div class="space-y-2">
+            <button onclick="exportActiveDocument()" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              현재 편집본 변환 및 다운로드
+            </button>
+            <button onclick="window.print()" class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+              </svg>
+              브라우저 네이티브 벡터 PDF 인쇄
+            </button>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 2: 워터마크 (WATERMARK) ==================== -->
+        <div id="tab-watermark" class="tab-panel hidden space-y-4">
+          <!-- Toggle ON/OFF -->
+          <div class="flex items-center justify-between p-3 rounded-xl bg-blue-50/70 border border-blue-200">
+            <div>
+              <div class="text-xs font-bold text-slate-900">워터마크 활성화</div>
+              <div class="text-[10px] text-slate-500">뷰어 및 PDF/PNG/HTML 저장 시 즉시 반영</div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input id="wm-enabled" type="checkbox" onchange="updateWatermarkFromUI()" class="sr-only peer" />
+              <div class="w-10 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+            </label>
+          </div>
+
+          <!-- Mode: Text vs Image -->
+          <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+            <button id="wm-mode-text" onclick="setWatermarkMode('text')" class="py-1.5 text-xs font-bold rounded-lg bg-white text-slate-900 shadow-xs transition">텍스트 워터마크</button>
+            <button id="wm-mode-image" onclick="setWatermarkMode('image')" class="py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition">이미지(로고·도장)</button>
+          </div>
+
+          <!-- Text Controls -->
+          <div id="wm-text-controls" class="space-y-3">
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 block mb-1">빠른 프리셋</label>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button onclick="applyWatermarkPreset('대외비 (CONFIDENTIAL)')" class="px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition">대외비 (CONFIDENTIAL)</button>
+                <button onclick="applyWatermarkPreset('사본 (COPY)')" class="px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition">사본 (COPY)</button>
+                <button onclick="applyWatermarkPreset('검토용 (DRAFT)')" class="px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition">검토용 (DRAFT)</button>
+                <button onclick="applyWatermarkPreset('무단복제금지')" class="px-2 py-1.5 text-[11px] font-semibold rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 transition">무단복제금지</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 block mb-1">워터마크 문구 (한글 완벽 지원)</label>
+              <input id="wm-text" type="text" value="대외비 (CONFIDENTIAL)" oninput="updateWatermarkFromUI()" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex-1">
+                <label class="text-[11px] font-bold text-slate-600 flex justify-between mb-1">
+                  <span>글자 크기</span><span id="wm-size-val">36px</span>
+                </label>
+                <input id="wm-size" type="range" min="14" max="96" value="36" oninput="updateWatermarkFromUI()" class="w-full accent-blue-600" />
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-slate-600 block mb-1">색상</label>
+                <input id="wm-color" type="color" value="#DC2626" oninput="updateWatermarkFromUI()" class="w-9 h-8 rounded cursor-pointer border border-slate-300" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Image Controls -->
+          <div id="wm-image-controls" class="hidden space-y-2.5">
+            <label class="block border-2 border-dashed border-slate-300 rounded-xl p-3 text-center cursor-pointer hover:border-blue-400 transition">
+              <span class="text-xs font-bold text-blue-600 block">로고 / 도장 이미지 업로드</span>
+              <span class="text-[10px] text-slate-400">PNG (투명 배경 권장), JPG</span>
+              <input id="wm-image-input" type="file" accept="image/png,image/jpeg" class="hidden" onchange="handleWatermarkImageUpload(event)" />
+            </label>
+            <div id="wm-img-preview-wrap" class="hidden flex items-center justify-between bg-slate-50 p-2 rounded-lg border border-slate-200">
+              <img id="wm-img-thumb" class="h-8 object-contain" alt="워터마크 미리보기" />
+              <span class="text-[10px] font-semibold text-emerald-600">이미지 적용됨</span>
+            </div>
+          </div>
+
+          <!-- Common Sliders: Opacity, Rotation, Placement -->
+          <div class="space-y-3 pt-1 border-t border-slate-100">
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 flex justify-between mb-1">
+                <span>투명도</span><span id="wm-opacity-val">22%</span>
+              </label>
+              <input id="wm-opacity" type="range" min="5" max="80" value="22" oninput="updateWatermarkFromUI()" class="w-full accent-blue-600" />
+            </div>
+
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 flex justify-between mb-1">
+                <span>회전 각도</span><span id="wm-angle-val">-35°</span>
+              </label>
+              <input id="wm-angle" type="range" min="-90" max="90" value="-35" oninput="updateWatermarkFromUI()" class="w-full accent-blue-600" />
+            </div>
+
+            <div>
+              <label class="text-[11px] font-bold text-slate-600 block mb-1">배치 방식</label>
+              <select id="wm-placement" onchange="updateWatermarkFromUI()" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="tile">대각선 반복 (타일링)</option>
+                <option value="center">중앙 단독</option>
+                <option value="bottom-right">우측 하단 스탬프</option>
+              </select>
+            </div>
+          </div>
+
+          <button onclick="selectTargetFormat('pdf'); exportActiveDocument();" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition">
+            워터마크 적용된 PDF 바로 저장
+          </button>
+        </div>
+
+        <!-- ==================== TAB 3: 병합·분리 (MERGE / SPLIT) ==================== -->
+        <div id="tab-mergesplit" class="tab-panel hidden space-y-5">
+          <!-- Merge Section -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold text-slate-800">1. 문서 병합 (PDF 통합)</h3>
+              <span class="text-[10px] text-slate-400">이종 문서 혼합 가능</span>
+            </div>
+            <div id="merge-file-list" class="space-y-1.5 max-h-40 overflow-y-auto p-2 bg-slate-50 rounded-xl border border-slate-200">
+              <!-- Synced with state.files -->
+            </div>
+            <div class="grid grid-cols-1 gap-1.5">
+              <button onclick="mergeSelectedDocuments(false)" class="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
+                선택 문서 하나로 병합 (PDF 다운로드)
+              </button>
+              <button onclick="mergeSelectedDocuments(true)" class="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition">
+                뷰어에서 병합본 바로 열기
+              </button>
+            </div>
+          </div>
+
+          <hr class="border-slate-200" />
+
+          <!-- Split Section -->
+          <div class="space-y-3">
+            <h3 class="text-xs font-bold text-slate-800">2. 현재 문서 페이지 분리</h3>
+
+            <!-- Mode A: All Single Pages ZIP -->
+            <button onclick="splitAllPagesToZip()" class="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+              </svg>
+              모든 유지 페이지 낱장 분리 (ZIP)
+            </button>
+
+            <!-- Mode B: Custom Range Split -->
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+              <label class="text-[11px] font-bold text-slate-700 block">범위 지정 분리 (예: 1-2, 3, 4)</label>
+              <div class="flex gap-1.5">
+                <input id="split-range-input" type="text" placeholder="1-2, 3-4" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500" />
+                <button onclick="splitByRangeInput()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0">분리</button>
+              </div>
+              <p class="text-[10px] text-slate-400">범위가 1개면 PDF, 2개 이상이면 ZIP으로 저장됩니다.</p>
+            </div>
+
+            <!-- Mode C: Selected Pages Extract -->
+            <button onclick="extractSelectedPagesPdf()" class="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-50 text-blue-700 border border-blue-300 text-xs font-bold transition">
+              체크박스로 선택한 페이지만 추출 (PDF)
+            </button>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 4: 페이지 삭제 (DELETE / REORDER) ==================== -->
+        <div id="tab-delete" class="tab-panel hidden space-y-4">
+          <!-- Page Summary Cards -->
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div class="text-[10px] text-slate-500 font-semibold">전체</div>
+              <div id="stat-total-pages" class="text-base font-extrabold text-slate-800">0</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+              <div class="text-[10px] text-emerald-700 font-semibold">유지</div>
+              <div id="stat-kept-pages" class="text-base font-extrabold text-emerald-700">0</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-red-50 border border-red-200">
+              <div class="text-[10px] text-red-600 font-semibold">삭제됨</div>
+              <div id="stat-deleted-pages" class="text-base font-extrabold text-red-600">0</div>
+            </div>
+          </div>
+
+          <!-- Range Delete Input -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+            <label class="text-[11px] font-bold text-slate-700 block">삭제할 페이지 번호 입력</label>
+            <div class="flex gap-1.5">
+              <input id="delete-range-input" type="text" placeholder="예: 2, 4-5" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:ring-2 focus:ring-red-500" />
+              <button onclick="deletePagesByRangeInput()" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shrink-0">적용</button>
+            </div>
+          </div>
+
+          <!-- Quick Page Actions -->
+          <div class="space-y-2">
+            <button onclick="deleteSelectedPages()" class="w-full py-2 px-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold transition">
+              체크된 페이지 삭제
+            </button>
+            <button onclick="restoreAllDeletedPages()" class="w-full py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition">
+              삭제 항목 모두 복원 (Undo)
+            </button>
+            <button onclick="reversePageOrder()" class="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+              페이지 순서 뒤집기
+            </button>
+          </div>
+
+          <hr class="border-slate-200" />
+
+          <button onclick="selectTargetFormat('pdf'); exportActiveDocument();" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold shadow-md transition">
+            현재 유지된 페이지만 PDF로 바로 저장
+          </button>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== LOADING OVERLAY ==================== -->
+  <div id="loading-overlay" class="no-print fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl p-6 max-w-xs w-full text-center space-y-3 border border-slate-200">
+      <div class="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto"></div>
+      <div id="loading-title" class="text-sm font-bold text-slate-800">문서 처리 중...</div>
+      <div id="loading-sub" class="text-xs text-slate-500">잠시만 기다려 주세요.</div>
+    </div>
+  </div>
+
+  <!-- ==================== SERVER ENGINE MODAL ==================== -->
+  <div id="server-modal" class="no-print fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">무손실 서버 엔진 가이드 (Docker / Gotenberg + LibreOffice)</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">구형 .hwp / .doc / .ppt 및 대용량 문서를 100% 원본 레이아웃으로 변환할 때 연결하세요.</p>
+        </div>
+        <button onclick="closeServerModal()" class="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-xs">
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="font-bold text-slate-700">1. docker-compose.yml (Gotenberg 8 + 한글 폰트)</span>
+            <button onclick="copyCode('code-docker')" class="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold">복사</button>
+          </div>
+          <pre id="code-docker" class="bg-slate-900 text-slate-100 p-3.5 rounded-xl overflow-x-auto leading-relaxed">version: '3.8'
+services:
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    volumes:
+      - ./fonts:/usr/local/share/fonts/custom:ro</pre>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="font-bold text-slate-700">2. Node.js Express 변환 프록시 (server.js)</span>
+            <button onclick="copyCode('code-express')" class="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold">복사</button>
+          </div>
+          <pre id="code-express" class="bg-slate-900 text-slate-100 p-3.5 rounded-xl overflow-x-auto leading-relaxed">import express from 'express';
+import multer from 'multer';
+import FormData from 'form-data';
+import fetch from 'node-fetch';
+
+const app = express();
+const upload = multer();
+
+app.post('/api/convert/pdf', upload.single('file'), async (req, res) => {
+  const form = new FormData();
+  form.append('files', req.file.buffer, { filename: req.file.originalname });
+  const r = await fetch('http://localhost:3000/forms/libreoffice/convert', {
+    method: 'POST', body: form
+  });
+  res.setHeader('Content-Type', 'application/pdf');
+  r.body.pipe(res);
+});
+app.listen(4000, () => console.log('UniDoc Proxy :4000'));</pre>
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <button onclick="closeServerModal()" class="px-4 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-semibold">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST CONTAINER ==================== -->
+  <div id="toast-container" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+
+    // ===== 추가: 한글 인코딩 자동 판별 (UTF-8 → EUC-KR/CP949) =====
+    function decodeTextSmart(buf) {
+      const bytes = new Uint8Array(buf);
+      try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+      catch (e) { try { return new TextDecoder('euc-kr').decode(bytes); } catch (_) { return new TextDecoder('utf-8').decode(bytes); } }
+    }
+
+    // ===== 추가: HTML 안전 처리 (스크립트·이벤트 속성 제거) =====
+    function sanitizeHtml(html) {
+      const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+      doc.querySelectorAll('script,iframe,object,embed,link,meta,base,form,noscript,frame,frameset').forEach(el => el.remove());
+      doc.querySelectorAll('*').forEach(el => {
+        Array.from(el.attributes).forEach(a => {
+          const n = a.name.toLowerCase(), v = String(a.value || '').replace(/\s+/g, '').toLowerCase();
+          if (n.startsWith('on') || n === 'srcdoc' || ((n === 'href' || n === 'src' || n === 'xlink:href' || n === 'action' || n === 'formaction') && /^(javascript|vbscript):/.test(v))) el.removeAttribute(a.name);
+          if (n === 'style' && /(expression|javascript:|url\()/i.test(a.value) && /expression|javascript:/i.test(a.value)) el.removeAttribute(a.name);
+        });
+      });
+      const styles = Array.from(doc.querySelectorAll('style')).map(st => st.outerHTML.replace(/expression|javascript:/gi, '')).join('');
+      return styles + doc.body.innerHTML;
+    }
+
+    // ===== 추가: 간단한 마크다운 → HTML (모두 이스케이프 후 변환) =====
+    function mdToHtml(src) {
+      const inline = t => escapeHtml(t)
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
+        .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      const out = []; let list = null; let inCode = false; const code = [];
+      const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
+      for (const raw of String(src).replace(/\r\n?/g, '\n').split('\n')) {
+        if (/^\s*```/.test(raw)) { if (inCode) { out.push('<pre>' + escapeHtml(code.join('\n')) + '</pre>'); code.length = 0; } else closeList(); inCode = !inCode; continue; }
+        if (inCode) { code.push(raw); continue; }
+        const h = raw.match(/^\s*(#{1,6})\s+(.*)$/);
+        if (h) { closeList(); const lv = h[1].length; out.push(`<h${lv}>${inline(h[2])}</h${lv}>`); continue; }
+        if (/^\s*(-{3,}|\*{3,})\s*$/.test(raw)) { closeList(); out.push('<hr/>'); continue; }
+        const ul = raw.match(/^\s*[-*+]\s+(.*)$/), ol = raw.match(/^\s*\d+[.)]\s+(.*)$/);
+        if (ul || ol) { const t = ul ? 'ul' : 'ol'; if (list !== t) { closeList(); out.push(`<${t}>`); list = t; } out.push(`<li>${inline((ul || ol)[1])}</li>`); continue; }
+        const bq = raw.match(/^\s*>\s?(.*)$/);
+        if (bq) { closeList(); out.push(`<blockquote>${inline(bq[1])}</blockquote>`); continue; }
+        if (!raw.trim()) { closeList(); continue; }
+        closeList(); out.push(`<p>${inline(raw)}</p>`);
+      }
+      if (inCode) out.push('<pre>' + escapeHtml(code.join('\n')) + '</pre>');
+      closeList();
+      return out.join('\n');
+    }
+
+    // ===== 추가: 다크 모드 (브라우저에 저장) =====
+    function applyDarkMode(on) {
+      document.documentElement.classList.toggle('dark-mode', on);
+      const btn = document.getElementById('dark-toggle'); if (btn) btn.textContent = on ? '☀️ 라이트' : '🌙 다크';
+      try { localStorage.setItem('unidoc_dark', on ? '1' : '0'); } catch (e) {}
+    }
+    function toggleDarkMode() { applyDarkMode(!document.documentElement.classList.contains('dark-mode')); }
+    document.addEventListener('DOMContentLoaded', () => {
+      let on = false; try { on = localStorage.getItem('unidoc_dark') === '1'; } catch (e) {}
+      applyDarkMode(on);
+    });
+
+    // Configure PDF.js worker
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // ==================== GLOBAL STATE ====================
+    const state = {
+      files: [],        // { id, name, ext, size, isPdf, pdfBytes, pdfDoc, isLegacy, checkedForMerge, pages: [{ uid, origIndex, label, html, text, sheetRows, deleted, selected }] }
+      activeId: null,
+      viewMode: 'scroll', // 'scroll' | 'grid'
+      zoom: 100,
+      targetFormat: 'pdf',
+      activeTab: 'convert',
+      watermark: {
+        enabled: false,
+        mode: 'text', // 'text' | 'image'
+        text: '대외비 (CONFIDENTIAL)',
+        fontSize: 36,
+        color: '#DC2626',
+        opacity: 0.22,
+        angle: -35,
+        placement: 'tile', // 'tile' | 'center' | 'bottom-right'
+        imageDataUrl: null,
+        imageObj: null
+      }
+    };
+
+    const FORMAT_META = {
+      pdf:  { label: 'PDF',  bg: 'bg-red-100',     text: 'text-red-700' },
+      docx: { label: 'DOCX', bg: 'bg-blue-100',    text: 'text-blue-700' },
+      doc:  { label: 'DOC',  bg: 'bg-blue-50',     text: 'text-blue-600' },
+      xlsx: { label: 'XLSX', bg: 'bg-emerald-100', text: 'text-emerald-700' },
+      xls:  { label: 'XLS',  bg: 'bg-emerald-100', text: 'text-emerald-700' },
+      csv:  { label: 'CSV',  bg: 'bg-teal-100',    text: 'text-teal-700' },
+      pptx: { label: 'PPTX', bg: 'bg-orange-100',  text: 'text-orange-700' },
+      ppt:  { label: 'PPT',  bg: 'bg-orange-50',   text: 'text-orange-600' },
+      hwpx: { label: 'HWPX', bg: 'bg-sky-100',     text: 'text-sky-700' },
+      hwp:  { label: 'HWP',  bg: 'bg-amber-100',   text: 'text-amber-800' },
+      txt:  { label: 'TXT',  bg: 'bg-slate-200',   text: 'text-slate-700' },
+      md:   { label: 'MD',   bg: 'bg-indigo-100',  text: 'text-indigo-700' },
+      json: { label: 'JSON', bg: 'bg-yellow-100',  text: 'text-yellow-800' },
+      html: { label: 'HTML', bg: 'bg-purple-100',  text: 'text-purple-700' },
+      png:  { label: 'IMG',  bg: 'bg-pink-100',    text: 'text-pink-700' },
+      jpg:  { label: 'IMG',  bg: 'bg-pink-100',    text: 'text-pink-700' },
+      jpeg: { label: 'IMG',  bg: 'bg-pink-100',    text: 'text-pink-700' }
+    };
+
+    // ==================== TOAST & LOADING ====================
+    function showToast(msg, type = 'info') {
+      const wrap = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = { info: 'bg-slate-800 text-white', success: 'bg-emerald-600 text-white', error: 'bg-red-600 text-white', warn: 'bg-amber-600 text-white' };
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-bold transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('translate-y-2', 'opacity-0'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    function setLoading(show, title = '처리 중...', sub = '잠시만 기다려 주세요.') {
+      const ov = document.getElementById('loading-overlay');
+      document.getElementById('loading-title').textContent = title;
+      document.getElementById('loading-sub').textContent = sub;
+      ov.classList.toggle('hidden', !show);
+    }
+
+    function getActiveDoc() {
+      return state.files.find(f => f.id === state.activeId) || null;
+    }
+
+    // ==================== PROGRAMMATIC 4-PAGE KOREAN PDF GENERATOR ====================
+    async function generateReal4PageKoreanPdf() {
+      const { PDFDocument } = window.PDFLib;
+      const pdfDoc = await PDFDocument.create();
+      const W = 1240, H = 1754; // A4 @ 150 DPI for crisp rendering
+
+      const pageDrawers = [
+        // Page 1: 표지
+        (ctx) => {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = '#1E3A8A';
+          ctx.fillRect(0, 0, W, 280);
+          ctx.fillStyle = '#3B82F6';
+          ctx.fillRect(0, 280, W, 16);
+
+          ctx.fillStyle = '#BFDBFE';
+          ctx.font = 'bold 28px "Noto Sans KR", sans-serif';
+          ctx.fillText('UNIDOC ENTERPRISE PROPOSAL 2026', 90, 110);
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 58px "Noto Sans KR", sans-serif';
+          ctx.fillText('차세대 통합 문서 관리 및', 90, 195);
+          ctx.fillText('자동 변환 플랫폼 구축 제안서', 90, 255);
+
+          ctx.fillStyle = '#0F172A';
+          ctx.font = 'bold 34px "Noto Sans KR", sans-serif';
+          ctx.fillText('목 차 (Table of Contents)', 90, 440);
+
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(90, 465); ctx.lineTo(W - 90, 465); ctx.stroke();
+
+          const toc = [
+            ['Page 01', '제안서 표지 및 문서 개요'],
+            ['Page 02', '1. 사업 추진 배경 및 단계별 일정표'],
+            ['Page 03', '2. 구축 예상 견적 및 항목별 내역'],
+            ['Page 04', '3. 보안 검토 의견 및 최종 승인란']
+          ];
+          toc.forEach((row, i) => {
+            const y = 550 + i * 85;
+            ctx.fillStyle = '#2563EB';
+            ctx.font = 'bold 26px "Noto Sans KR", sans-serif';
+            ctx.fillText(row[0], 90, y);
+            ctx.fillStyle = '#334155';
+            ctx.font = '500 28px "Noto Sans KR", sans-serif';
+            ctx.fillText(row[1], 240, y);
+          });
+
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillRect(90, 1380, W - 180, 220);
+          ctx.strokeStyle = '#E2E8F0';
+          ctx.strokeRect(90, 1380, W - 180, 220);
+
+          ctx.fillStyle = '#475569';
+          ctx.font = '600 24px "Noto Sans KR", sans-serif';
+          ctx.fillText('제출일자 : 2026년 12월 15일', 130, 1445);
+          ctx.fillText('작성부서 : 디지털전환추진단 (문서자동화TF)', 130, 1500);
+          ctx.fillText('문서등급 : 대외비 (사내 검토 및 결재용)', 130, 1555);
+        },
+        // Page 2: 사업 개요 및 일정표
+        (ctx) => {
+          ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+          drawPdfHeader(ctx, W, '1. 사업 개요 및 추진 일정표', '2 / 4');
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'bold 30px "Noto Sans KR", sans-serif';
+          ctx.fillText('1.1 추진 배경', 90, 250);
+
+          ctx.fillStyle = '#334155';
+          ctx.font = '400 24px "Noto Sans KR", sans-serif';
+          const lines = [
+            '• 부서별 혼용 중인 PDF, HWPX, DOCX, XLSX, PPTX 문서의 열람 및 변환 비효율 해소',
+            '• 외부 온라인 무료 변환 사이트 이용으로 인한 사내 기밀 문서 유출 위험 원천 차단',
+            '• 워터마크 자동 삽입, 페이지 병합·분리·삭제를 단일 웹 브라우저에서 즉시 처리'
+          ];
+          lines.forEach((l, i) => ctx.fillText(l, 90, 315 + i * 50));
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'bold 30px "Noto Sans KR", sans-serif';
+          ctx.fillText('1.2 단계별 구축 일정 (총 12주)', 90, 540);
+
+          drawPdfTable(ctx, 90, 580, [200, 420, 220, 220], [
+            ['단계', '주요 수행 과업', '기간', '담당 조직'],
+            ['1단계 (분석)', '사내 문서 포맷 현황 분석 및 UI/UX 설계', '1~3주차', '기획/디자인팀'],
+            ['2단계 (개발)', '브라우저 파서 및 PDF 편집·워터마크 엔진', '4~8주차', '플랫폼개발팀'],
+            ['3단계 (연동)', 'Docker Gotenberg 무손실 서버 엔진 구축', '9~10주차', '인프라보안팀'],
+            ['4단계 (오픈)', '전사 시범 운영, 보안 점검 및 최종 오픈', '11~12주차', '전사 TF']
+          ]);
+        },
+        // Page 3: 예상 견적 테이블
+        (ctx) => {
+          ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+          drawPdfHeader(ctx, W, '2. 예상 견적 및 투자 내역', '3 / 4');
+
+          ctx.fillStyle = '#334155';
+          ctx.font = '400 24px "Noto Sans KR", sans-serif';
+          ctx.fillText('아래 견적은 사내 클라우드 환경 기준이며, 부가가치세(VAT) 별도 금액입니다.', 90, 240);
+
+          drawPdfTable(ctx, 90, 290, [340, 260, 180, 280], [
+            ['항목명', '세부 규격', '수량/기간', '예상 금액 (원)'],
+            ['프론트엔드 뷰어/편집기', 'PDF/HWPX/Office 통합 UI', '1식', '24,000,000'],
+            ['워터마크/병합/분리 엔진', 'pdf-lib 기반 무손실 처리', '1식', '18,000,000'],
+            ['무손실 변환 서버 구축', 'Gotenberg + LibreOffice', '1식', '12,000,000'],
+            ['보안 점검 및 유지보수', '연간 기술지원 및 패치', '12개월', '6,000,000'],
+            ['합계 (VAT 별도)', '총 구축 및 1년 유지보수', '-', '60,000,000']
+          ]);
+
+          ctx.fillStyle = '#EFF6FF';
+          ctx.fillRect(90, 820, W - 180, 180);
+          ctx.strokeStyle = '#93C5FD';
+          ctx.strokeRect(90, 820, W - 180, 180);
+          ctx.fillStyle = '#1E40AF';
+          ctx.font = 'bold 26px "Noto Sans KR", sans-serif';
+          ctx.fillText('투자 대비 기대 효과 (ROI)', 125, 875);
+          ctx.fillStyle = '#1E3A8A';
+          ctx.font = '400 23px "Noto Sans KR", sans-serif';
+          ctx.fillText('• 임직원 500명 기준 문서 취합·변환 시간 월 1,200시간 절감 예상', 125, 925);
+          ctx.fillText('• 도입 후 6개월 이내 손익분기점(BEP) 도달 및 보안 사고 0건 달성', 125, 968);
+        },
+        // Page 4: 검토 의견 및 승인란
+        (ctx) => {
+          ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H);
+          drawPdfHeader(ctx, W, '3. 검토 의견 및 최종 승인란', '4 / 4');
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'bold 28px "Noto Sans KR", sans-serif';
+          ctx.fillText('보안 및 기술 검토 의견', 90, 260);
+
+          ctx.fillStyle = '#F8FAFC';
+          ctx.fillRect(90, 290, W - 180, 280);
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.strokeRect(90, 290, W - 180, 280);
+
+          ctx.fillStyle = '#334155';
+          ctx.font = '400 23px "Noto Sans KR", sans-serif';
+          ctx.fillText('1) 클라이언트 사이드 우선 처리로 대외비 문서의 외부 전송을 차단함 (적합)', 120, 355);
+          ctx.fillText('2) 한글 워터마크 및 페이지 분리·삭제 기능의 레이아웃 무결성 확인 완료 (적합)', 120, 415);
+          ctx.fillText('3) 구형 바이너리(.hwp/.doc)는 사내 망 내 Gotenberg 서버로 안전하게 처리 권장', 120, 475);
+
+          ctx.fillStyle = '#1E293B';
+          ctx.font = 'bold 28px "Noto Sans KR", sans-serif';
+          ctx.fillText('최종 결재 승인란', 90, 680);
+
+          drawPdfTable(ctx, 90, 720, [265, 265, 265, 265], [
+            ['기안자', '팀장 검토', '보안팀 합의', '최종 승인'],
+            ['김유니 매니저\n(2026.12.15)', '이도큐 팀장\n(승인 대기)', '박보안 팀장\n(합의 완료)', '최대표 본부장\n(결재란)']
+          ], 140);
+        }
+      ];
+
+      for (let i = 0; i < pageDrawers.length; i++) {
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+        pageDrawers[i](ctx);
+        const pngUrl = canvas.toDataURL('image/png');
+        const pngImage = await pdfDoc.embedPng(pngUrl);
+        const page = pdfDoc.addPage([595.28, 841.89]); // A4 pt
+        page.drawImage(pngImage, { x: 0, y: 0, width: 595.28, height: 841.89 });
+      }
+
+      return await pdfDoc.save();
+    }
+
+    function drawPdfHeader(ctx, W, title, pageStr) {
+      ctx.fillStyle = '#1E3A8A';
+      ctx.fillRect(0, 0, W, 130);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 36px "Noto Sans KR", sans-serif';
+      ctx.fillText(title, 90, 82);
+      ctx.fillStyle = '#93C5FD';
+      ctx.font = 'bold 24px "Noto Sans KR", sans-serif';
+      ctx.fillText(`UniDoc Studio Pro  |  ${pageStr}`, W - 360, 80);
+    }
+
+    function drawPdfTable(ctx, startX, startY, colWidths, rows, rowHeight = 76) {
+      let y = startY;
+      rows.forEach((row, rIdx) => {
+        let x = startX;
+        const h = rIdx === 0 ? 64 : rowHeight;
+        row.forEach((cell, cIdx) => {
+          const w = colWidths[cIdx];
+          ctx.fillStyle = rIdx === 0 ? '#EFF6FF' : (rIdx === rows.length - 1 ? '#F8FAFC' : '#FFFFFF');
+          ctx.fillRect(x, y, w, h);
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x, y, w, h);
+
+          ctx.fillStyle = rIdx === 0 ? '#1E3A8A' : '#1E293B';
+          ctx.font = rIdx === 0 ? 'bold 22px "Noto Sans KR", sans-serif' : '400 21px "Noto Sans KR", sans-serif';
+          const cellLines = String(cell).split('\n');
+          cellLines.forEach((cl, li) => {
+            ctx.fillText(cl, x + 16, y + 38 + li * 34);
+          });
+          x += w;
+        });
+        y += h;
+      });
+    }
+
+    // ==================== BUILT-IN SAMPLE LOADERS ====================
+    async function loadSample(type) {
+      if (type === 'pdf4') {
+        const existing = state.files.find(f => f.name === '2026_통합문서플랫폼_제안서(4p).pdf');
+        if (existing) { selectDocument(existing.id); return; }
+        setLoading(true, '4페이지 한국어 PDF 샘플 생성 중...', 'pdf-lib으로 실제 다중 페이지 PDF를 구성하고 있습니다.');
+        try {
+          const pdfBytes = await generateReal4PageKoreanPdf();
+          const docObj = await buildPdfDocObject('2026_통합문서플랫폼_제안서(4p).pdf', pdfBytes);
+          state.files.unshift(docObj);
+          renderFileLists();
+          selectDocument(docObj.id);
+          showToast('실제 4페이지 한국어 PDF 샘플이 로드되었습니다.', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('샘플 PDF 생성 오류: ' + err.message, 'error');
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      const samples = {
+        docx: {
+          name: '신규사업_기획제안서.docx',
+          ext: 'docx',
+          size: 42500,
+          pages: [
+            {
+              label: '1p (개요)',
+              html: `<div class="doc-prose"><h1>신규 AI 문서자동화 사업 기획안</h1><p>본 문서는 다중 페이지 DOCX 문서의 페이지 분리, 삭제, 워터마크 및 PDF 변환 테스트를 위한 샘플입니다.</p><h2>1. 핵심 전략</h2><ul><li>PDF, HWPX, Word, Excel, PowerPoint 단일 뷰어 통합</li><li>한글 폰트 깨짐 없는 고해상도 워터마크 및 PDF 병합</li><li>민감 문서의 클라이언트 사이드 우선 처리로 보안성 극대화</li></ul></div>`,
+              text: '신규 AI 문서자동화 사업 기획안\n1. 핵심 전략\n- PDF, HWPX, Word, Excel, PowerPoint 단일 뷰어 통합'
+            },
+            {
+              label: '2p (로드맵)',
+              html: `<div class="doc-prose"><h1>2. 분기별 추진 로드맵</h1><table><thead><tr><th>분기</th><th>핵심 마일스톤</th><th>목표 지표</th></tr></thead><tbody><tr><td>1분기</td><td>통합 뷰어 및 변환 엔진 오픈</td><td>사내 도입률 80%</td></tr><tr><td>2분기</td><td>워터마크·병합·분리 기능 고도화</td><td>업무시간 60% 단축</td></tr><tr><td>3분기</td><td>Gotenberg 서버 연동 및 API화</td><td>외부 파트너사 확대</td></tr></tbody></table></div>`,
+              text: '2. 분기별 추진 로드맵\n1분기: 통합 뷰어 오픈\n2분기: 워터마크·병합·분리 고도화'
+            }
+          ]
+        },
+        xlsx: {
+          name: '2026_시스템구축_견적서.xlsx',
+          ext: 'xlsx',
+          size: 28400,
+          pages: [
+            {
+              label: '시트1 (견적요약)',
+              sheetRows: [
+                ['항목', '규격', '단가(원)', '수량', '합계(원)'],
+                ['통합 문서 뷰어 모듈', 'Web SPA', 15000000, 1, 15000000],
+                ['PDF 편집/워터마크 엔진', 'pdf-lib 커스텀', 12000000, 1, 12000000],
+                ['무손실 서버 엔진 연동', 'Docker/Gotenberg', 8000000, 1, 8000000],
+                ['총계 (VAT 별도)', '-', '-', '-', 35000000]
+              ]
+            },
+            {
+              label: '시트2 (월별유지보수)',
+              sheetRows: [
+                ['구분', '1분기', '2분기', '3분기', '4분기'],
+                ['서버 호스팅', 450000, 450000, 450000, 450000],
+                ['기술 지원', 1000000, 1000000, 1000000, 1000000]
+              ]
+            }
+          ]
+        },
+        pptx: {
+          name: '임원보고_발표자료.pptx',
+          ext: 'pptx',
+          size: 96000,
+          pages: [
+            {
+              label: '슬라이드 1',
+              html: `<div class="doc-prose"><div style="color:#EA580C;font-weight:700;font-size:12px;">SLIDE 01</div><h1>UniDoc Studio Pro 도입 보고</h1><p style="font-size:1.1rem;color:#475569;">모든 오피스 문서를 한 곳에서 열람하고, 깨짐 없이 편집·변환하는 차세대 워크스페이스</p></div>`,
+              text: 'SLIDE 01: UniDoc Studio Pro 도입 보고'
+            },
+            {
+              label: '슬라이드 2',
+              html: `<div class="doc-prose"><div style="color:#EA580C;font-weight:700;font-size:12px;">SLIDE 02</div><h1>핵심 편집 기능 4종</h1><ul><li><strong>한글 워터마크:</strong> 대각선 타일링, 도장 이미지 삽입</li><li><strong>이종 문서 병합:</strong> PDF + PPTX + HWPX를 하나의 PDF로 통합</li><li><strong>정밀 페이지 분리:</strong> 낱장 ZIP 및 범위 지정 추출</li><li><strong>안전한 부분 삭제:</strong> 불필요한 페이지 제거 및 즉시 복원</li></ul></div>`,
+              text: 'SLIDE 02: 핵심 편집 기능 4종'
+            },
+            {
+              label: '슬라이드 3',
+              html: `<div class="doc-prose"><div style="color:#EA580C;font-weight:700;font-size:12px;">SLIDE 03</div><h1>기대 효과 및 향후 계획</h1><p>연간 문서 처리 비용 45% 절감 및 보안 컴플라이언스 100% 충족을 목표로 합니다.</p></div>`,
+              text: 'SLIDE 03: 기대 효과 및 향후 계획'
+            }
+          ]
+        },
+        hwpx: {
+          name: '전사_문서보안_협조공문.hwpx',
+          ext: 'hwpx',
+          size: 21300,
+          pages: [
+            {
+              label: '1p (공문)',
+              html: `<div class="doc-prose"><div style="text-align:center;border-bottom:3px double #0F172A;padding-bottom:12px;margin-bottom:18px;"><div style="font-size:12px;color:#64748B;">주식회사 유니독</div><div style="font-size:22px;font-weight:800;letter-spacing:4px;">업 무 협 조 전</div></div><table><tbody><tr><th>수신</th><td>전 부서장</td><th>문서번호</th><td>보안-2026-1215</td></tr><tr><th>발신</th><td>정보보안팀장</td><th>시행일자</th><td>2026.12.15.</td></tr><tr><th>제목</th><td colspan="3"><strong>사내 통합 문서 변환기(UniDoc Studio Pro) 사용 안내</strong></td></tr></tbody></table><p style="margin-top:16px;">1. 귀 부서의 발전을 기원합니다.</p><p>2. 외부 무료 PDF 변환 사이트 이용을 중단하고 사내 UniDoc Studio Pro를 사용하여 문서를 안전하게 병합·분리·변환해 주시기 바랍니다.</p><div style="text-align:center;margin-top:48px;font-weight:800;letter-spacing:6px;">정 보 보 안 팀 장 (인)</div></div>`,
+              text: '업무협조전\n수신: 전 부서장\n제목: 사내 통합 문서 변환기 사용 안내'
+            }
+          ]
+        },
+        txt: {
+          name: '주간_프로젝트_회의록.txt',
+          ext: 'txt',
+          size: 3100,
+          pages: [
+            {
+              label: '1p (회의록)',
+              html: `<div class="doc-prose"><h1>주간 프로젝트 회의록 (2026.12.15)</h1><pre style="white-space:pre-wrap;font-family:inherit;font-size:0.92rem;line-height:1.8;">참석자: 김유니, 이도큐, 박보안\n\n[안건 1] 통합 문서 편집 기능 최종 점검\n- 워터마크 한글 깨짐 방지 (Canvas PNG 임베딩) 정상 동작 확인\n- PDF + HWPX + XLSX 혼합 병합 테스트 통과\n- 페이지 범위 지정 분리 및 선택 삭제 후 복원 기능 확인 완료</pre></div>`,
+              text: '주간 프로젝트 회의록 (2026.12.15)\n참석자: 김유니, 이도큐, 박보안'
+            }
+          ]
+        }
+      };
+
+      const s = samples[type];
+      if (!s) return;
+      const existing = state.files.find(f => f.name === s.name);
+      if (existing) { selectDocument(existing.id); return; }
+
+      const id = 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const pages = s.pages.map((p, idx) => {
+        let html = p.html;
+        let text = p.text || '';
+        if (p.sheetRows) {
+          html = buildSheetTableHtml(p.label, p.sheetRows);
+          text = p.sheetRows.map(r => r.join('\t')).join('\n');
+        }
+        return {
+          uid: `${id}_p${idx}`,
+          origIndex: idx,
+          label: p.label || `${idx + 1}p`,
+          html,
+          text,
+          sheetRows: p.sheetRows || null,
+          deleted: false,
+          selected: false
+        };
+      });
+
+      state.files.unshift({
+        id, name: s.name, ext: s.ext, size: s.size,
+        isPdf: false, pdfBytes: null, pdfDoc: null, isLegacy: false,
+        checkedForMerge: true, pages
+      });
+      renderFileLists();
+      selectDocument(id);
+      showToast(`샘플 '${s.name}' 로드 완료`, 'success');
+    }
+
+    async function buildPdfDocObject(name, pdfBytes) {
+      const id = 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const copyForPdfJs = new Uint8Array(pdfBytes);
+      const pdfDoc = await pdfjsLib.getDocument({ data: copyForPdfJs }).promise;
+      const pages = [];
+      for (let i = 1; i <= pdfDoc.numPages; i++) {
+        let pageText = '';
+        try {
+          const p = await pdfDoc.getPage(i);
+          const tc = await p.getTextContent();
+          pageText = tc.items.map(it => it.str).join(' ');
+        } catch (e) {}
+        pages.push({
+          uid: `${id}_p${i - 1}`,
+          origIndex: i - 1,
+          label: `${i}p`,
+          html: null,
+          text: pageText || `[PDF ${i}페이지]`,
+          sheetRows: null,
+          deleted: false,
+          selected: false
+        });
+      }
+      return {
+        id, name, ext: 'pdf', size: pdfBytes.byteLength,
+        isPdf: true, pdfBytes: new Uint8Array(pdfBytes), pdfDoc, isLegacy: false,
+        checkedForMerge: true, pages
+      };
+    }
+
+    // ==================== FILE UPLOAD & PARSING ====================
+    function setupUploadHandlers() {
+      const dz = document.getElementById('dropzone');
+      const inp = document.getElementById('file-input');
+      dz.addEventListener('click', () => inp.click());
+      ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drop-active'); }));
+      ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drop-active'); }));
+      dz.addEventListener('drop', e => { if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); });
+      inp.addEventListener('change', e => { if (e.target.files.length) handleFiles(e.target.files); e.target.value = ''; });
+    }
+
+    async function handleFiles(fileList) {
+      setLoading(true, '업로드 문서 분석 중...', '포맷에 맞는 파서를 실행하고 있습니다.');
+      for (const file of Array.from(fileList)) {
+        try {
+          const docObj = await parseFile(file);
+          state.files.unshift(docObj);
+          renderFileLists();
+          selectDocument(docObj.id);
+          showToast(`'${file.name}' 분석 완료 (${docObj.pages.length}p)`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast(`'${file.name}' 오류: ${err.message}`, 'error');
+        }
+      }
+      setLoading(false);
+    }
+
+    async function parseFile(file) {
+      const ext = (file.name.split('.').pop() || 'txt').toLowerCase();
+      const id = 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+
+      if (ext === 'pdf') {
+        const buf = await file.arrayBuffer();
+        return await buildPdfDocObject(file.name, new Uint8Array(buf));
+      }
+
+      if (ext === 'png' || ext === 'jpg' || ext === 'jpeg') {
+        const dataUrl = await new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(r.result);
+          r.onerror = rej;
+          r.readAsDataURL(file);
+        });
+        return {
+          id, name: file.name, ext, size: file.size, isPdf: false, checkedForMerge: true,
+          pages: [{
+            uid: `${id}_p0`, origIndex: 0, label: '1p (이미지)',
+            html: `<div class="flex flex-col items-center"><img src="${dataUrl}" style="max-width:100%;height:auto;border-radius:4px;" /></div>`,
+            text: `[이미지 파일: ${file.name}]`, deleted: false, selected: false
+          }]
+        };
+      }
+
+      if (ext === 'docx') {
+        const buf = await file.arrayBuffer();
+        const res = await mammoth.convertToHtml({ arrayBuffer: buf });
+        const raw = await mammoth.extractRawText({ arrayBuffer: buf });
+        const chunks = splitHtmlIntoPages(sanitizeHtml(res.value || '<p>내용 없음</p>'));
+        return {
+          id, name: file.name, ext, size: file.size, isPdf: false, checkedForMerge: true,
+          pages: chunks.map((ch, idx) => ({
+            uid: `${id}_p${idx}`, origIndex: idx, label: `${idx + 1}p`,
+            html: `<div class="doc-prose">${ch}</div>`, text: raw.value || '', deleted: false, selected: false
+          }))
+        };
+      }
+
+      if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') {
+        const buf = await file.arrayBuffer();
+        const wb = ext === 'csv' ? XLSX.read(decodeTextSmart(buf), { type: 'string' }) : XLSX.read(buf, { type: 'array' });
+        const pages = wb.SheetNames.map((sn, idx) => {
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' });
+          return {
+            uid: `${id}_p${idx}`, origIndex: idx, label: sn,
+            html: buildSheetTableHtml(sn, rows),
+            text: rows.map(r => r.join('\t')).join('\n'),
+            sheetRows: rows, deleted: false, selected: false
+          };
+        });
+        return { id, name: file.name, ext, size: file.size, isPdf: false, checkedForMerge: true, pages };
+      }
+
+      if (ext === 'pptx') {
+        const buf = await file.arrayBuffer();
+        const zip = await JSZip.loadAsync(buf);
+        const slideFiles = Object.keys(zip.files).filter(k => /^ppt\/slides\/slide\d+\.xml$/.test(k))
+          .sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+        const parser = new DOMParser();
+        const pages = [];
+        for (let i = 0; i < slideFiles.length; i++) {
+          const xml = await zip.files[slideFiles[i]].async('string');
+          const doc = parser.parseFromString(xml, 'application/xml');
+          const nodes = doc.getElementsByTagNameNS('*', 't');
+          const lines = Array.from(nodes).map(n => n.textContent.trim()).filter(Boolean);
+          const title = lines[0] || `슬라이드 ${i + 1}`;
+          const bullets = lines.slice(1);
+          pages.push({
+            uid: `${id}_p${i}`, origIndex: i, label: `슬라이드 ${i + 1}`,
+            html: `<div class="doc-prose"><div style="color:#EA580C;font-weight:700;font-size:12px;">SLIDE ${String(i + 1).padStart(2, '0')}</div><h1>${escapeHtml(title)}</h1><ul>${bullets.map(b => `<li>${escapeHtml(b)}</li>`).join('')}</ul></div>`,
+            text: lines.join('\n'), deleted: false, selected: false
+          });
+        }
+        return { id, name: file.name, ext, size: file.size, isPdf: false, checkedForMerge: true, pages: pages.length ? pages : [{ uid: `${id}_p0`, origIndex: 0, label: '1p', html: '<p>빈 프레젠테이션</p>', text: '', deleted: false, selected: false }] };
+      }
+
+      if (ext === 'hwpx') {
+        const buf = await file.arrayBuffer();
+        const zip = await JSZip.loadAsync(buf);
+        const secFiles = Object.keys(zip.files).filter(k => /^Contents\/section\d+\.xml$/i.test(k)).sort();
+        const parser = new DOMParser();
+        let paras = [];
+        for (const sf of secFiles) {
+          const xml = await zip.files[sf].async('string');
+          const doc = parser.parseFromString(xml, 'application/xml');
+          const pNodes = doc.getElementsByTagNameNS('*', 'p');
+          for (const pn of pNodes) {
+            const txt = Array.from(pn.getElementsByTagNameNS('*', 't')).map(t => t.textContent).join('').trim();
+            if (txt) paras.push(txt);
+          }
+        }
+        const chunks = [];
+        for (let i = 0; i < paras.length; i += 22) {
+          chunks.push(paras.slice(i, i + 22));
+        }
+        if (!chunks.length) chunks.push(['추출된 텍스트가 없습니다.']);
+        return {
+          id, name: file.name, ext, size: file.size, isPdf: false, checkedForMerge: true,
+          pages: chunks.map((c, idx) => ({
+            uid: `${id}_p${idx}`, origIndex: idx, label: `${idx + 1}p`,
+            html: `<div class="doc-prose">${idx === 0 ? `<h1>${escapeHtml(file.name)}</h1>` : ''}${c.map(p => `<p>${escapeHtml(p)}</p>`).join('')}</div>`,
+            text: c.join('\n'), deleted: false, selected: false
+          }))
+        };
+      }
+
+      if (ext === 'hwp' || ext === 'doc' || ext === 'ppt') {
+        const buf = await file.arrayBuffer();
+        const raw = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+        const matches = raw.match(/[가-힣a-zA-Z0-9\s.,()\-:]{6,}/g) || [];
+        const txt = matches.slice(0, 80).join('\n').trim() || '바이너리 압축 데이터입니다. 우측 상단의 무손실 서버 엔진 가이드를 참고해 주세요.';
+        return {
+          id, name: file.name, ext, size: file.size, isPdf: false, isLegacy: true, checkedForMerge: true,
+          pages: [{
+            uid: `${id}_p0`, origIndex: 0, label: '1p (추출)',
+            html: `<div class="doc-prose"><h1>${escapeHtml(file.name)}</h1><pre style="white-space:pre-wrap;font-family:inherit;font-size:0.9rem;">${escapeHtml(txt)}</pre></div>`,
+            text: txt, deleted: false, selected: false
+          }]
+        };
+      }
+
+      // Markdown
+      if (ext === 'md' || ext === 'markdown') {
+        const text = decodeTextSmart(await file.arrayBuffer());
+        const chunks = splitHtmlIntoPages(mdToHtml(text));
+        return {
+          id, name: file.name, ext: 'md', size: file.size, isPdf: false, checkedForMerge: true,
+          pages: chunks.map((ch, idx) => ({ uid: `${id}_p${idx}`, origIndex: idx, label: `${idx + 1}p`,
+            html: `<div class="doc-prose">${ch}</div>`, text, deleted: false, selected: false }))
+        };
+      }
+
+      // JSON
+      if (ext === 'json') {
+        const text = decodeTextSmart(await file.arrayBuffer());
+        let pretty = text;
+        try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { showToast(`'${file.name}' JSON 형식 오류 — 원문 그대로 표시합니다.`, 'warn'); }
+        const lines = pretty.split('\n'); const pages = [];
+        for (let k = 0; k < lines.length; k += 45) {
+          const slice = lines.slice(k, k + 45).join('\n');
+          pages.push({ uid: `${id}_p${pages.length}`, origIndex: pages.length, label: `${pages.length + 1}p`,
+            html: `<div class="doc-prose">${pages.length === 0 ? `<h1>${escapeHtml(file.name)}</h1>` : ''}<pre style="white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:0.85rem;">${escapeHtml(slice)}</pre></div>`,
+            text: slice, deleted: false, selected: false });
+        }
+        return { id, name: file.name, ext, size: file.size, isPdf: false, checkedForMerge: true, pages };
+      }
+
+      // TXT / HTML
+      const text = decodeTextSmart(await file.arrayBuffer());
+      if (ext === 'html' || ext === 'htm') {
+        const safe = sanitizeHtml(text);
+        const plain = new DOMParser().parseFromString(safe, 'text/html').body.textContent || '';
+        return {
+          id, name: file.name, ext: 'html', size: file.size, isPdf: false, checkedForMerge: true,
+          pages: [{ uid: `${id}_p0`, origIndex: 0, label: '1p', html: `<div class="doc-prose">${safe}</div>`, text: plain, deleted: false, selected: false }]
+        };
+      }
+      const lines = text.split('\n');
+      const pages = [];
+      for (let i = 0; i < lines.length; i += 35) {
+        const slice = lines.slice(i, i + 35).join('\n');
+        pages.push({
+          uid: `${id}_p${pages.length}`, origIndex: pages.length, label: `${pages.length + 1}p`,
+          html: `<div class="doc-prose">${pages.length === 0 ? `<h1>${escapeHtml(file.name)}</h1>` : ''}<pre style="white-space:pre-wrap;font-family:inherit;font-size:0.92rem;line-height:1.75;">${escapeHtml(slice)}</pre></div>`,
+          text: slice, deleted: false, selected: false
+        });
+      }
+      return { id, name: file.name, ext, size: file.size, isPdf: false, checkedForMerge: true, pages };
+    }
+
+    function splitHtmlIntoPages(html) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      const children = Array.from(tmp.children);
+      if (children.length <= 12) return [html];
+      const pages = [];
+      for (let i = 0; i < children.length; i += 12) {
+        pages.push(children.slice(i, i + 12).map(el => el.outerHTML).join(''));
+      }
+      return pages;
+    }
+
+    function buildSheetTableHtml(sheetName, rows) {
+      let t = `<div class="doc-prose"><h2>시트: ${escapeHtml(sheetName)}</h2><table class="doc-sheet-table">`;
+      rows.forEach((r, ri) => {
+        t += '<tr>' + r.map(c => {
+          const tag = ri === 0 ? 'th' : 'td';
+          const v = typeof c === 'number' ? c.toLocaleString('ko-KR') : escapeHtml(String(c ?? ''));
+          return `<${tag}>${v}</${tag}>`;
+        }).join('') + '</tr>';
+      });
+      return t + '</table></div>';
+    }
+
+    // ==================== FILE LIST & MERGE ORDER UI ====================
+    function renderFileLists() {
+      const leftEl = document.getElementById('file-list');
+      const mergeEl = document.getElementById('merge-file-list');
+      document.getElementById('file-count').textContent = state.files.length;
+
+      if (!state.files.length) {
+        leftEl.innerHTML = `<div class="text-center py-8 text-xs text-slate-400">문서가 없습니다.<br/>상단 샘플을 눌러 테스트해 보세요.</div>`;
+        mergeEl.innerHTML = `<div class="text-center py-4 text-[11px] text-slate-400">병합할 문서를 업로드하세요.</div>`;
+        return;
+      }
+
+      leftEl.innerHTML = state.files.map((doc, idx) => {
+        const meta = FORMAT_META[doc.ext] || FORMAT_META.txt;
+        const active = doc.id === state.activeId;
+        const keptCount = doc.pages.filter(p => !p.deleted).length;
+        return `
+          <div onclick="selectDocument('${doc.id}')" class="p-2 rounded-xl border cursor-pointer transition ${active ? 'border-blue-500 bg-blue-50/70' : 'border-slate-200 bg-white hover:bg-slate-50'}">
+            <div class="flex items-start gap-2">
+              <input type="checkbox" ${doc.checkedForMerge ? 'checked' : ''} onclick="event.stopPropagation(); toggleMergeCheck('${doc.id}')" class="mt-1 rounded text-blue-600" title="병합/일괄변환 포함" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 mb-0.5">
+                  <span class="text-[9px] font-bold px-1.5 py-0.5 rounded ${meta.bg} ${meta.text}">${meta.label}</span>
+                  <span class="text-[10px] font-semibold text-slate-500">${keptCount}p</span>
+                </div>
+                <div class="text-xs font-bold text-slate-800 truncate" title="${escapeHtml(doc.name)}">${escapeHtml(doc.name)}</div>
+              </div>
+              <div class="flex flex-col gap-0.5 shrink-0">
+                <button onclick="event.stopPropagation(); moveFileOrder(${idx}, -1)" class="text-[10px] px-1 rounded hover:bg-slate-200 text-slate-500" title="위로">▲</button>
+                <button onclick="event.stopPropagation(); moveFileOrder(${idx}, 1)" class="text-[10px] px-1 rounded hover:bg-slate-200 text-slate-500" title="아래로">▼</button>
+              </div>
+              <button onclick="event.stopPropagation(); removeFile('${doc.id}')" class="text-slate-400 hover:text-red-600 text-xs px-1" title="삭제">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Sync right-panel Merge tab list
+      mergeEl.innerHTML = state.files.map((doc, idx) => `
+        <div class="flex items-center justify-between gap-1.5 bg-white px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]">
+          <label class="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
+            <input type="checkbox" ${doc.checkedForMerge ? 'checked' : ''} onchange="toggleMergeCheck('${doc.id}')" class="rounded text-blue-600" />
+            <span class="truncate font-semibold text-slate-700">${escapeHtml(doc.name)}</span>
+          </label>
+          <span class="text-[10px] text-slate-400 shrink-0">${doc.pages.filter(p => !p.deleted).length}p</span>
+          <div class="flex gap-0.5">
+            <button onclick="moveFileOrder(${idx}, -1)" class="px-1 hover:bg-slate-100 rounded text-slate-500">▲</button>
+            <button onclick="moveFileOrder(${idx}, 1)" class="px-1 hover:bg-slate-100 rounded text-slate-500">▼</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleMergeCheck(id) {
+      const doc = state.files.find(f => f.id === id);
+      if (doc) { doc.checkedForMerge = !doc.checkedForMerge; renderFileLists(); }
+    }
+
+    function moveFileOrder(idx, delta) {
+      const target = idx + delta;
+      if (target < 0 || target >= state.files.length) return;
+      [state.files[idx], state.files[target]] = [state.files[target], state.files[idx]];
+      renderFileLists();
+    }
+
+    function removeFile(id) {
+      state.files = state.files.filter(f => f.id !== id);
+      if (state.activeId === id) state.activeId = state.files.length ? state.files[0].id : null;
+      renderFileLists();
+      renderActiveDocument();
+    }
+
+    function clearAllFiles() {
+      state.files = [];
+      state.activeId = null;
+      renderFileLists();
+      renderActiveDocument();
+    }
+
+    function selectDocument(id) {
+      state.activeId = id;
+      renderFileLists();
+      renderActiveDocument();
+    }
+
+    // ==================== CENTER VIEWER & PAGE STRIP ====================
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      document.getElementById('btn-mode-scroll').className = mode === 'scroll'
+        ? 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-white text-slate-900 shadow-xs transition'
+        : 'px-2.5 py-1 text-[11px] font-semibold rounded-md text-slate-600 hover:text-slate-900 transition';
+      document.getElementById('btn-mode-grid').className = mode === 'grid'
+        ? 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-white text-slate-900 shadow-xs transition'
+        : 'px-2.5 py-1 text-[11px] font-semibold rounded-md text-slate-600 hover:text-slate-900 transition';
+      renderActiveDocument();
+    }
+
+    function adjustZoom(delta) {
+      state.zoom = Math.max(50, Math.min(150, state.zoom + delta));
+      document.getElementById('zoom-label').textContent = state.zoom + '%';
+      document.getElementById('viewer-zoom-container').style.transform = `scale(${state.zoom / 100})`;
+    }
+
+    async function renderActiveDocument() {
+      const doc = getActiveDoc();
+      const titleEl = document.getElementById('viewer-title');
+      const badgeEl = document.getElementById('viewer-badge');
+      const sumEl = document.getElementById('viewer-page-summary');
+      const stripEl = document.getElementById('page-strip-bar');
+      const contentEl = document.getElementById('viewer-content');
+      const legacyBanner = document.getElementById('legacy-banner');
+
+      legacyBanner.classList.add('hidden');
+
+      if (!doc) {
+        titleEl.textContent = '문서를 선택하거나 업로드하세요';
+        badgeEl.textContent = 'NONE';
+        sumEl.textContent = '';
+        stripEl.innerHTML = '';
+        contentEl.innerHTML = `<div class="page-sheet html-page-sheet flex flex-col items-center justify-center text-slate-400 py-24"><p class="text-sm font-bold text-slate-600">표시할 문서가 없습니다</p><p class="text-xs mt-1">좌측에 파일을 업로드하거나 상단 샘플을 선택하세요.</p></div>`;
+        updateDeleteStats(null);
+        return;
+      }
+
+      const meta = FORMAT_META[doc.ext] || FORMAT_META.txt;
+      titleEl.textContent = doc.name;
+      badgeEl.textContent = meta.label;
+      badgeEl.className = `text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${meta.bg} ${meta.text}`;
+      if (doc.isLegacy) legacyBanner.classList.remove('hidden');
+
+      const total = doc.pages.length;
+      const kept = doc.pages.filter(p => !p.deleted).length;
+      const deleted = total - kept;
+      sumEl.textContent = `(유지 ${kept}p / 전체 ${total}p${deleted ? `, 삭제 ${deleted}p` : ''})`;
+      updateDeleteStats(doc);
+
+      // 1. Render Page Strip Bar
+      stripEl.innerHTML = doc.pages.map((p, idx) => `
+        <div class="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition ${p.deleted ? 'bg-red-50 border-red-200 opacity-60 line-through' : (p.selected ? 'bg-blue-50 border-blue-500' : 'bg-white border-slate-200')}">
+          <input type="checkbox" ${p.selected ? 'checked' : ''} onchange="togglePageSelect(${idx})" class="rounded text-blue-600" />
+          <button onclick="scrollToPage('${p.uid}')" class="font-bold ${p.deleted ? 'text-red-500' : 'text-slate-700'}">${idx + 1}p</button>
+          <button onclick="movePage(${idx}, -1)" class="text-[10px] text-slate-400 hover:text-slate-800" title="왼쪽 이동">◀</button>
+          <button onclick="movePage(${idx}, 1)" class="text-[10px] text-slate-400 hover:text-slate-800" title="오른쪽 이동">▶</button>
+          <button onclick="togglePageDeleted(${idx})" class="text-[11px] ${p.deleted ? 'text-emerald-600 font-bold' : 'text-slate-400 hover:text-red-600'}" title="${p.deleted ? '복원' : '이 페이지 삭제'}">${p.deleted ? '복원' : '✕'}</button>
+        </div>
+      `).join('');
+
+      // 2. Render Main Viewer (Scroll vs Grid)
+      const activePages = doc.pages.map((p, idx) => ({ p, idx })).filter(item => !item.p.deleted);
+      if (!activePages.length) {
+        contentEl.innerHTML = `<div class="page-sheet html-page-sheet flex flex-col items-center justify-center text-slate-400 py-20"><p class="text-sm font-bold text-red-500">모든 페이지가 삭제 상태입니다.</p><button onclick="restoreAllDeletedPages()" class="mt-3 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">삭제된 페이지 모두 복원</button></div>`;
+        return;
+      }
+
+      if (state.viewMode === 'grid') {
+        contentEl.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 max-w-6xl mx-auto">
+          ${doc.pages.map((p, idx) => `
+            <div class="bg-white rounded-xl border-2 p-3 flex flex-col justify-between transition ${p.deleted ? 'border-red-300 bg-red-50/40 opacity-60' : (p.selected ? 'border-blue-500 shadow-md' : 'border-slate-200')}">
+              <div class="flex items-center justify-between mb-2">
+                <label class="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+                  <input type="checkbox" ${p.selected ? 'checked' : ''} onchange="togglePageSelect(${idx})" class="rounded text-blue-600" />
+                  <span>${idx + 1}페이지 (${escapeHtml(p.label)})</span>
+                </label>
+                <div class="flex items-center gap-1">
+                  <button onclick="movePage(${idx}, -1)" class="px-1.5 py-0.5 text-[10px] bg-slate-100 rounded hover:bg-slate-200">◀</button>
+                  <button onclick="movePage(${idx}, 1)" class="px-1.5 py-0.5 text-[10px] bg-slate-100 rounded hover:bg-slate-200">▶</button>
+                  <button onclick="togglePageDeleted(${idx})" class="px-1.5 py-0.5 text-[10px] rounded font-bold ${p.deleted ? 'bg-emerald-100 text-emerald-700' : 'bg-red-50 text-red-600 hover:bg-red-100'}">${p.deleted ? '복원' : '삭제'}</button>
+                </div>
+              </div>
+              <div id="grid-preview-${p.uid}" class="relative aspect-[210/297] bg-slate-50 border border-slate-200 rounded-lg overflow-hidden flex items-center justify-center p-2 text-[9px] text-slate-600">
+                ${doc.isPdf ? `<canvas id="pdf-canvas-${p.uid}" class="max-w-full max-h-full object-contain"></canvas>` : `<div class="w-full h-full overflow-hidden scale-90 origin-top-left">${p.html}</div>`}
+                <div class="watermark-overlay"></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>`;
+      } else {
+        contentEl.innerHTML = activePages.map(({ p, idx }) => `
+          <div id="page-card-${p.uid}" class="page-sheet ${doc.isPdf ? 'pdf-page-sheet' : 'html-page-sheet'}">
+            <div class="page-badge-label no-print absolute top-2.5 right-3 z-20 flex items-center gap-1.5 bg-slate-900/75 text-white text-[10px] font-bold px-2.5 py-1 rounded-full">
+              <span>${idx + 1}p</span>
+              <button onclick="togglePageDeleted(${idx})" class="text-red-300 hover:text-red-100 ml-1" title="이 페이지 삭제">✕</button>
+            </div>
+            ${doc.isPdf ? `<canvas id="pdf-canvas-${p.uid}" class="w-full h-auto block"></canvas>` : p.html}
+            <div class="watermark-overlay"></div>
+          </div>
+        `).join('');
+      }
+
+      // Render PDF canvases if PDF document
+      if (doc.isPdf && doc.pdfDoc) {
+        const targets = state.viewMode === 'grid' ? doc.pages : activePages.map(a => a.p);
+        for (const p of targets) {
+          const canvas = document.getElementById(`pdf-canvas-${p.uid}`);
+          if (canvas) await renderPdfPageToCanvas(doc.pdfDoc, p.origIndex + 1, canvas, state.viewMode === 'grid' ? 0.6 : 1.5);
+        }
+      }
+
+      applyLayoutGuard();
+      renderLiveWatermarks();
+    }
+
+    async function renderPdfPageToCanvas(pdfDoc, pageNum, canvas, scale = 1.5) {
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        const vp = page.getViewport({ scale });
+        canvas.width = vp.width;
+        canvas.height = vp.height;
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      } catch (e) { console.error(e); }
+    }
+
+    function scrollToPage(uid) {
+      const el = document.getElementById(`page-card-${uid}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    // ==================== PAGE SELECTION, DELETE, REORDER ====================
+    function togglePageSelect(idx) {
+      const doc = getActiveDoc();
+      if (!doc || !doc.pages[idx]) return;
+      doc.pages[idx].selected = !doc.pages[idx].selected;
+      renderActiveDocument();
+    }
+
+    function selectPages(mode) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      doc.pages.forEach((p, idx) => {
+        if (mode === 'all') p.selected = !p.deleted;
+        else if (mode === 'none') p.selected = false;
+        else if (mode === 'odd') p.selected = !p.deleted && ((idx + 1) % 2 === 1);
+        else if (mode === 'even') p.selected = !p.deleted && ((idx + 1) % 2 === 0);
+      });
+      renderActiveDocument();
+    }
+
+    function togglePageDeleted(idx) {
+      const doc = getActiveDoc();
+      if (!doc || !doc.pages[idx]) return;
+      doc.pages[idx].deleted = !doc.pages[idx].deleted;
+      if (doc.pages[idx].deleted) doc.pages[idx].selected = false;
+      renderFileLists();
+      renderActiveDocument();
+    }
+
+    function deleteSelectedPages() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      let count = 0;
+      doc.pages.forEach(p => {
+        if (p.selected && !p.deleted) { p.deleted = true; p.selected = false; count++; }
+      });
+      if (!count) { showToast('삭제할 페이지를 먼저 체크해 주세요.', 'warn'); return; }
+      renderFileLists();
+      renderActiveDocument();
+      showToast(`${count}개 페이지가 삭제되었습니다. (복원 가능)`, 'info');
+    }
+
+    function deletePagesByRangeInput() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const input = document.getElementById('delete-range-input').value.trim();
+      if (!input) { showToast('삭제할 페이지 번호를 입력하세요. (예: 2, 4-5)', 'warn'); return; }
+      const indices = parseRangeString(input, doc.pages.length);
+      if (!indices.length) { showToast('유효한 페이지 범위를 입력하세요.', 'error'); return; }
+      indices.forEach(i => { doc.pages[i].deleted = true; doc.pages[i].selected = false; });
+      renderFileLists();
+      renderActiveDocument();
+      showToast(`${indices.length}개 페이지가 삭제되었습니다.`, 'success');
+    }
+
+    function restoreAllDeletedPages() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      doc.pages.forEach(p => p.deleted = false);
+      renderFileLists();
+      renderActiveDocument();
+      showToast('삭제된 모든 페이지가 복원되었습니다.', 'success');
+    }
+
+    function movePage(idx, delta) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const target = idx + delta;
+      if (target < 0 || target >= doc.pages.length) return;
+      [doc.pages[idx], doc.pages[target]] = [doc.pages[target], doc.pages[idx]];
+      renderActiveDocument();
+    }
+
+    function reversePageOrder() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      doc.pages.reverse();
+      renderActiveDocument();
+      showToast('페이지 순서가 반전되었습니다.', 'info');
+    }
+
+    function updateDeleteStats(doc) {
+      const total = doc ? doc.pages.length : 0;
+      const kept = doc ? doc.pages.filter(p => !p.deleted).length : 0;
+      document.getElementById('stat-total-pages').textContent = total;
+      document.getElementById('stat-kept-pages').textContent = kept;
+      document.getElementById('stat-deleted-pages').textContent = total - kept;
+    }
+
+    // ==================== WATERMARK ENGINE (LIVE + KOREAN CANVAS-TO-PNG PDF) ====================
+    function setWatermarkMode(mode) {
+      state.watermark.mode = mode;
+      document.getElementById('wm-mode-text').className = mode === 'text' ? 'py-1.5 text-xs font-bold rounded-lg bg-white text-slate-900 shadow-xs transition' : 'py-1.5 text-xs font-semibold rounded-lg text-slate-600 transition';
+      document.getElementById('wm-mode-image').className = mode === 'image' ? 'py-1.5 text-xs font-bold rounded-lg bg-white text-slate-900 shadow-xs transition' : 'py-1.5 text-xs font-semibold rounded-lg text-slate-600 transition';
+      document.getElementById('wm-text-controls').classList.toggle('hidden', mode !== 'text');
+      document.getElementById('wm-image-controls').classList.toggle('hidden', mode !== 'image');
+      renderLiveWatermarks();
+    }
+
+    function applyWatermarkPreset(text) {
+      document.getElementById('wm-enabled').checked = true;
+      document.getElementById('wm-text').value = text;
+      setWatermarkMode('text');
+      updateWatermarkFromUI();
+    }
+
+    function handleWatermarkImageUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          state.watermark.imageDataUrl = reader.result;
+          state.watermark.imageObj = img;
+          document.getElementById('wm-img-thumb').src = reader.result;
+          document.getElementById('wm-img-preview-wrap').classList.remove('hidden');
+          document.getElementById('wm-enabled').checked = true;
+          updateWatermarkFromUI();
+          showToast('워터마크 이미지가 적용되었습니다.', 'success');
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function updateWatermarkFromUI() {
+      const wm = state.watermark;
+      wm.enabled = document.getElementById('wm-enabled').checked;
+      wm.text = document.getElementById('wm-text').value || 'CONFIDENTIAL';
+      wm.fontSize = parseInt(document.getElementById('wm-size').value, 10);
+      wm.color = document.getElementById('wm-color').value;
+      wm.opacity = parseInt(document.getElementById('wm-opacity').value, 10) / 100;
+      wm.angle = parseInt(document.getElementById('wm-angle').value, 10);
+      wm.placement = document.getElementById('wm-placement').value;
+
+      document.getElementById('wm-size-val').textContent = wm.fontSize + 'px';
+      document.getElementById('wm-opacity-val').textContent = Math.round(wm.opacity * 100) + '%';
+      document.getElementById('wm-angle-val').textContent = wm.angle + '°';
+
+      renderLiveWatermarks();
+    }
+
+    // Generate transparent PNG DataURL of watermark matching page aspect ratio (100% Korean font safe!)
+    function createWatermarkCanvasDataUrl(width = 1190, height = 1684) {
+      const wm = state.watermark;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+      ctx.globalAlpha = wm.opacity;
+
+      const rad = (wm.angle * Math.PI) / 180;
+      const scaleFactor = width / 794; // normalize to A4 CSS width
+
+      const drawSingle = (cx, cy) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rad);
+        if (wm.mode === 'image' && wm.imageObj) {
+          const targetW = 240 * scaleFactor;
+          const targetH = (wm.imageObj.height / wm.imageObj.width) * targetW;
+          ctx.drawImage(wm.imageObj, -targetW / 2, -targetH / 2, targetW, targetH);
+        } else {
+          ctx.fillStyle = wm.color;
+          ctx.font = `800 ${Math.round(wm.fontSize * scaleFactor)}px "Noto Sans KR", "Malgun Gothic", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(wm.text, 0, 0);
+        }
+        ctx.restore();
+      };
+
+      if (wm.placement === 'center') {
+        drawSingle(width / 2, height / 2);
+      } else if (wm.placement === 'bottom-right') {
+        drawSingle(width * 0.78, height * 0.88);
+      } else {
+        // Diagonal Tiling
+        const stepX = 360 * scaleFactor;
+        const stepY = 280 * scaleFactor;
+        for (let y = stepY * 0.4; y < height + stepY; y += stepY) {
+          for (let x = stepX * 0.3; x < width + stepX; x += stepX) {
+            drawSingle(x, y);
+          }
+        }
+      }
+      return canvas.toDataURL('image/png');
+    }
+
+    function renderLiveWatermarks() {
+      const overlays = document.querySelectorAll('.watermark-overlay');
+      if (!state.watermark.enabled) {
+        overlays.forEach(ov => { ov.innerHTML = ''; });
+        return;
+      }
+      const dataUrl = createWatermarkCanvasDataUrl(794, 1123);
+      overlays.forEach(ov => {
+        ov.innerHTML = `<img src="${dataUrl}" style="width:100%;height:100%;object-fit:cover;pointer-events:none;" alt="" />`;
+      });
+    }
+
+    // Apply Korean-safe Canvas PNG watermark to every page of a pdf-lib PDFDocument
+    async function applyWatermarkToPdfLibDoc(pdfDoc) {
+      if (!state.watermark.enabled) return;
+      const pages = pdfDoc.getPages();
+      if (!pages.length) return;
+      const { width, height } = pages[0].getSize();
+      const wmDataUrl = createWatermarkCanvasDataUrl(Math.round(width * 2), Math.round(height * 2));
+      const wmPng = await pdfDoc.embedPng(wmDataUrl);
+      for (const page of pages) {
+        const sz = page.getSize();
+        page.drawImage(wmPng, { x: 0, y: 0, width: sz.width, height: sz.height });
+      }
+    }
+
+    // ==================== CORE PDF BUILDER (LOSSLESS + MIXED-FORMAT) ====================
+    // Builds a pdf-lib PDFDocument from a document's specified page indices (or all kept pages)
+    async function appendDocumentPagesToPdfLib(targetPdf, doc, pageIndices = null) {
+      const indices = pageIndices || doc.pages.map((p, i) => !p.deleted ? i : -1).filter(i => i >= 0);
+      if (!indices.length) return;
+
+      if (doc.isPdf && doc.pdfBytes) {
+        const srcPdf = await window.PDFLib.PDFDocument.load(doc.pdfBytes);
+        const origIndices = indices.map(i => doc.pages[i].origIndex);
+        const copied = await targetPdf.copyPages(srcPdf, origIndices);
+        copied.forEach(p => targetPdf.addPage(p));
+      } else {
+        // Rasterize HTML/Office pages cleanly via offscreen container + html2canvas (2x HiDPI)
+        const scale = document.getElementById('opt-hidpi').checked ? 2 : 1.3;
+        const offscreen = document.createElement('div');
+        offscreen.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;background:#FFFFFF;z-index:-1;';
+        document.body.appendChild(offscreen);
+        try {
+          for (const i of indices) {
+            const p = doc.pages[i];
+            offscreen.innerHTML = `<div class="protect-font protect-tables" style="width:794px;min-height:1123px;padding:56px 50px;background:#FFFFFF;box-sizing:border-box;">${p.html}</div>`;
+            const canvas = await html2canvas(offscreen.firstElementChild, { scale, useCORS: true, backgroundColor: '#FFFFFF' });
+            const pngUrl = canvas.toDataURL('image/png');
+            const pngImg = await targetPdf.embedPng(pngUrl);
+            const page = targetPdf.addPage([595.28, 841.89]);
+            const drawH = Math.min(841.89, (canvas.height / canvas.width) * 595.28);
+            page.drawImage(pngImg, { x: 0, y: 841.89 - drawH, width: 595.28, height: drawH });
+          }
+        } finally {
+          offscreen.remove();
+        }
+      }
+    }
+
+    // ==================== MERGE & SPLIT FUNCTIONS ====================
+    async function mergeSelectedDocuments(openInViewer = false) {
+      const selectedDocs = state.files.filter(f => f.checkedForMerge && f.pages.some(p => !p.deleted));
+      if (selectedDocs.length < 1) {
+        showToast('병합할 문서를 좌측 목록에서 1개 이상 체크해 주세요.', 'warn');
+        return;
+      }
+      setLoading(true, '선택 문서 PDF 병합 중...', `총 ${selectedDocs.length}개 문서를 하나로 통합하고 있습니다.`);
+      try {
+        const mergedPdf = await window.PDFLib.PDFDocument.create();
+        for (const doc of selectedDocs) {
+          await appendDocumentPagesToPdfLib(mergedPdf, doc);
+        }
+        await applyWatermarkToPdfLibDoc(mergedPdf);
+        const bytes = await mergedPdf.save();
+
+        if (openInViewer) {
+          const mergedObj = await buildPdfDocObject(`병합문서_${selectedDocs.length}건.pdf`, bytes);
+          state.files.unshift(mergedObj);
+          renderFileLists();
+          selectDocument(mergedObj.id);
+          showToast(`병합 완료! 뷰어에서 총 ${mergedObj.pages.length}페이지를 열었습니다.`, 'success');
+        } else {
+          triggerDownload(new Blob([bytes], { type: 'application/pdf' }), `UniDoc_Merged_${selectedDocs.length}files.pdf`);
+          showToast('선택 문서 PDF 병합 및 다운로드 완료!', 'success');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('병합 오류: ' + err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function splitAllPagesToZip() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const keptIndices = doc.pages.map((p, i) => !p.deleted ? i : -1).filter(i => i >= 0);
+      if (!keptIndices.length) { showToast('분리할 유지 페이지가 없습니다.', 'warn'); return; }
+
+      setLoading(true, '모든 페이지 낱장 분리 중...', `총 ${keptIndices.length}개 PDF를 ZIP으로 패키징합니다.`);
+      try {
+        const zip = new JSZip();
+        const baseName = doc.name.replace(/\.[^/.]+$/, '');
+        for (let k = 0; k < keptIndices.length; k++) {
+          const singlePdf = await window.PDFLib.PDFDocument.create();
+          await appendDocumentPagesToPdfLib(singlePdf, doc, [keptIndices[k]]);
+          await applyWatermarkToPdfLibDoc(singlePdf);
+          const bytes = await singlePdf.save();
+          zip.file(`${baseName}_p${keptIndices[k] + 1}.pdf`, bytes);
+        }
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        triggerDownload(zipBlob, `${baseName}_낱장분리.zip`);
+        showToast(`${keptIndices.length}개 페이지 낱장 분리 ZIP 다운로드 완료!`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('분리 오류: ' + err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function splitByRangeInput() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const raw = document.getElementById('split-range-input').value.trim();
+      if (!raw) { showToast('분리할 범위를 입력하세요. (예: 1-2, 3, 4)', 'warn'); return; }
+
+      const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+      const rangeGroups = parts.map(part => ({ label: part, indices: parseRangeString(part, doc.pages.length) })).filter(g => g.indices.length > 0);
+      if (!rangeGroups.length) { showToast('유효한 페이지 범위를 입력하세요.', 'error'); return; }
+
+      setLoading(true, '범위 지정 분리 중...', `${rangeGroups.length}개 구간을 생성하고 있습니다.`);
+      try {
+        const baseName = doc.name.replace(/\.[^/.]+$/, '');
+        if (rangeGroups.length === 1) {
+          const pdf = await window.PDFLib.PDFDocument.create();
+          await appendDocumentPagesToPdfLib(pdf, doc, rangeGroups[0].indices);
+          await applyWatermarkToPdfLibDoc(pdf);
+          const bytes = await pdf.save();
+          triggerDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName}_p${rangeGroups[0].label}.pdf`);
+        } else {
+          const zip = new JSZip();
+          for (const g of rangeGroups) {
+            const pdf = await window.PDFLib.PDFDocument.create();
+            await appendDocumentPagesToPdfLib(pdf, doc, g.indices);
+            await applyWatermarkToPdfLibDoc(pdf);
+            zip.file(`${baseName}_p${g.label}.pdf`, await pdf.save());
+          }
+          const zipBlob = await zip.generateAsync({ type: 'blob' });
+          triggerDownload(zipBlob, `${baseName}_범위분리.zip`);
+        }
+        showToast('범위 지정 분리 다운로드 완료!', 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('분리 오류: ' + err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function extractSelectedPagesPdf() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const selectedIndices = doc.pages.map((p, i) => (p.selected && !p.deleted) ? i : -1).filter(i => i >= 0);
+      if (!selectedIndices.length) { showToast('추출할 페이지를 체크박스로 먼저 선택해 주세요.', 'warn'); return; }
+
+      setLoading(true, '선택 페이지 추출 중...', `${selectedIndices.length}개 페이지를 새 PDF로 생성합니다.`);
+      try {
+        const pdf = await window.PDFLib.PDFDocument.create();
+        await appendDocumentPagesToPdfLib(pdf, doc, selectedIndices);
+        await applyWatermarkToPdfLibDoc(pdf);
+        const bytes = await pdf.save();
+        const baseName = doc.name.replace(/\.[^/.]+$/, '');
+        triggerDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName}_선택추출(${selectedIndices.length}p).pdf`);
+        showToast(`${selectedIndices.length}개 페이지 추출 완료!`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('추출 오류: ' + err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // ==================== EXPORT & CONVERSION ====================
+    async function exportActiveDocument() {
+      const doc = getActiveDoc();
+      if (!doc) { showToast('변환할 문서를 먼저 선택하세요.', 'warn'); return; }
+      const keptPages = doc.pages.filter(p => !p.deleted);
+      if (!keptPages.length) { showToast('유지된 페이지가 없습니다. 삭제된 페이지를 복원하세요.', 'warn'); return; }
+
+      const fmt = state.targetFormat;
+      const baseName = doc.name.replace(/\.[^/.]+$/, '');
+      setLoading(true, `${fmt.toUpperCase()} 변환 중...`, '편집된 페이지 순서와 워터마크를 반영하고 있습니다.');
+
+      try {
+        let blob;
+        if (fmt === 'pdf') {
+          const pdf = await window.PDFLib.PDFDocument.create();
+          await appendDocumentPagesToPdfLib(pdf, doc);
+          await applyWatermarkToPdfLibDoc(pdf);
+          blob = new Blob([await pdf.save()], { type: 'application/pdf' });
+        } else if (fmt === 'png') {
+          const scale = document.getElementById('opt-hidpi').checked ? 2 : 1.2;
+          const targetEl = document.getElementById('viewer-content');
+          const canvas = await html2canvas(targetEl, { scale, useCORS: true, backgroundColor: '#FFFFFF' });
+          blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+        } else if (fmt === 'doc') {
+          const bodyHtml = keptPages.map(p => sanitizeHtml(p.html || `<p>${escapeHtml(p.text)}</p>`)).join('<hr/>');
+          const wordHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>body{font-family:'Malgun Gothic','Noto Sans KR',sans-serif;line-height:1.6;}table{border-collapse:collapse;width:100%;table-layout:fixed;}th,td{border:1px solid #94A3B8;padding:6pt;}</style></head><body>${bodyHtml}</body></html>`;
+          blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+        } else if (fmt === 'xlsx') {
+          const wb = XLSX.utils.book_new();
+          keptPages.forEach((p, idx) => {
+            const rows = p.sheetRows || [['내용'], ...p.text.split('\n').filter(Boolean).map(l => [l])];
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), (p.label || `Page${idx + 1}`).slice(0, 31));
+          });
+          blob = new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        } else if (fmt === 'csv') {
+          const rows = keptPages[0].sheetRows || [['내용'], ...keptPages.map(p => [p.text.replace(/\n/g, ' ')])];
+          const csv = rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+          blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+        } else if (fmt === 'html') {
+          const wmImg = state.watermark.enabled ? `<img src="${createWatermarkCanvasDataUrl(794, 1123)}" style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:50;" />` : '';
+          const bodyHtml = keptPages.map(p => `<section style="max-width:800px;margin:24px auto;padding:32px;background:#fff;border:1px solid #e2e8f0;">${sanitizeHtml(p.html || `<pre>${escapeHtml(p.text)}</pre>`)}</section>`).join('');
+          blob = new Blob([`<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>${escapeHtml(doc.name)}</title><style>body{font-family:'Noto Sans KR','Malgun Gothic',sans-serif;background:#f8fafc;color:#0f172a;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #cbd5e1;padding:8px;}</style></head><body>${wmImg}${bodyHtml}</body></html>`], { type: 'text/html;charset=utf-8' });
+        } else {
+          blob = new Blob([keptPages.map((p, i) => `--- [${i + 1}페이지] ---\n${p.text}`).join('\n\n')], { type: 'text/plain;charset=utf-8' });
+        }
+
+        triggerDownload(blob, `${baseName}_edited.${fmt}`);
+        showToast(`'${baseName}_edited.${fmt}' 저장 완료!`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('변환 오류: ' + err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function batchConvertAllToZip() {
+      const docs = state.files.filter(f => f.checkedForMerge);
+      if (!docs.length) { showToast('일괄 변환할 문서를 체크해 주세요.', 'warn'); return; }
+      setLoading(true, '전체 문서 PDF 일괄 변환 중...', `총 ${docs.length}개 문서를 ZIP으로 묶고 있습니다.`);
+      try {
+        const zip = new JSZip();
+        for (const doc of docs) {
+          const pdf = await window.PDFLib.PDFDocument.create();
+          await appendDocumentPagesToPdfLib(pdf, doc);
+          await applyWatermarkToPdfLibDoc(pdf);
+          const baseName = doc.name.replace(/\.[^/.]+$/, '');
+          zip.file(`${baseName}.pdf`, await pdf.save());
+        }
+        triggerDownload(await zip.generateAsync({ type: 'blob' }), `UniDoc_Batch_${docs.length}files.zip`);
+        showToast('전체 일괄 변환 ZIP 다운로드 완료!', 'success');
+      } catch (err) {
+        showToast('일괄 변환 오류: ' + err.message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // ==================== UI TABS, MODALS, HELPERS ====================
+    function switchTab(tab) {
+      state.activeTab = tab;
+      document.querySelectorAll('.inspector-tab').forEach(btn => {
+        const active = btn.getAttribute('data-tab') === tab;
+        btn.className = active
+          ? 'inspector-tab py-2.5 text-[11px] font-bold border-b-2 border-blue-600 text-blue-700 bg-white transition'
+          : 'inspector-tab py-2.5 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition';
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`tab-${tab}`).classList.remove('hidden');
+    }
+
+    function selectTargetFormat(fmt) {
+      state.targetFormat = fmt;
+      document.getElementById('target-fmt-pill').textContent = fmt.toUpperCase();
+      document.querySelectorAll('.fmt-card').forEach(btn => {
+        const sel = btn.getAttribute('data-fmt') === fmt;
+        const isTxt = btn.getAttribute('data-fmt') === 'txt';
+        btn.className = sel
+          ? `fmt-card ${isTxt ? 'col-span-2 flex justify-between items-center' : ''} p-2.5 rounded-xl border-2 border-blue-600 bg-blue-50/50 text-left transition`
+          : `fmt-card ${isTxt ? 'col-span-2 flex justify-between items-center' : ''} p-2.5 rounded-xl border border-slate-200 hover:border-blue-300 bg-white text-left transition`;
+      });
+    }
+
+    function applyLayoutGuard() {
+      const el = document.getElementById('viewer-content');
+      el.classList.toggle('protect-font', document.getElementById('opt-font').checked);
+      el.classList.toggle('protect-tables', document.getElementById('opt-table').checked);
+    }
+
+    function parseRangeString(str, maxPages) {
+      const set = new Set();
+      str.split(',').forEach(token => {
+        const t = token.trim();
+        if (!t) return;
+        if (t.includes('-')) {
+          const [a, b] = t.split('-').map(n => parseInt(n.trim(), 10));
+          if (!isNaN(a) && !isNaN(b)) {
+            for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+              if (i >= 1 && i <= maxPages) set.add(i - 1);
+            }
+          }
+        } else {
+          const n = parseInt(t, 10);
+          if (!isNaN(n) && n >= 1 && n <= maxPages) set.add(n - 1);
+        }
+      });
+      return Array.from(set).sort((a, b) => a - b);
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function openServerModal() { document.getElementById('server-modal').classList.remove('hidden'); }
+    function closeServerModal() { document.getElementById('server-modal').classList.add('hidden'); }
+    function copyCode(id) {
+      const ta = document.createElement('textarea');
+      ta.value = document.getElementById(id).textContent;
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      showToast('코드가 클립보드에 복사되었습니다.', 'success');
+    }
+
+    // ==================== INITIALIZATION ====================
+    window.addEventListener('DOMContentLoaded', async () => {
+      setupUploadHandlers();
+      // Immediately generate & load the real 4-page Korean PDF sample
+      await loadSample('pdf4');
+    });
+  </script>
+</body>
+</html>
