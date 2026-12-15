@@ -3,7 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>UniDoc Studio Pro — 통합 문서 뷰어 · 변환 · 페이지 편집기</title>
+  <title>종성변환</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#3EB489" />
+  <meta name="application-name" content="종성변환" />
+  <meta name="apple-mobile-web-app-title" content="종성변환" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW 등록 실패', err)));
+    }
+  </script>
 
   <!-- Google Fonts: Noto Sans KR & Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
