@@ -1,6 +1,6 @@
 // 종성변환 service worker: 앱 껍데기(같은 출처 GET)만 network-first로 캐시. 사용자 파일은 다루지 않음.
-const CACHE = 'jongseong-shell-v1';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-32.png'];
+const CACHE = 'jongseong-shell-v2';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-32.png', './favicon.ico', './tile-144.png', './icon-48.png', './icon-256.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting()));
 });
